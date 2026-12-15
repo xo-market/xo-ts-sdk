@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { isRejected, XoError } from '../src/core/errors';
+import { isRejected } from '../src/core/errors';
 import type { Event, Market, PulseStats, Series } from '../src/index';
 import { describeLive, live, liveTransport, strictPublicClient } from './setup';
 
