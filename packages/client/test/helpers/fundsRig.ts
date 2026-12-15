@@ -33,6 +33,7 @@ export function sourceTokensFixture(minimum = 1): Record<string, unknown> {
         ...usdcE,
         chains: usdcE.chains.map((c) => ({
           ...c,
+          chain_id: String(testEnvWithBridge.chainId),
           minimum_deposit_amount_usd: minimum,
         })),
       },
