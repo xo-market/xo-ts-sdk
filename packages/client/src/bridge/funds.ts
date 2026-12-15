@@ -4,29 +4,49 @@ import { type Address, getAddress, isAddress, parseUnits } from 'viem';
 import type { TxResult } from '../account/chain';
 import { withLanded } from '../account/internal';
 import type { EnvironmentConfig } from '../core/env';
-import { UserInputError, XoError } from '../core/errors';
+import { TimeoutError, UserInputError, XoError } from '../core/errors';
 import type { CallOptions } from '../core/requestOptions';
+import { sleep } from '../core/retry';
 import { type DualSchema, parseResponse } from '../core/schema';
 import type { Transport } from '../core/transport';
 import type {
   BridgeAsset,
+  BridgeDirection,
   BridgeTransfer,
   DepositAddress,
 } from '../models/funds';
 import {
   chainTypeOf,
   depositAssetsOf,
+  isFinal,
   mapChainType,
+  mapExecution,
+  mapWithdrawal,
   parseAssetId,
   withdrawAssetsOf,
 } from './map';
 import {
   DepositAddressesSchema,
+  ExecutionsSchema,
   SupportedDepositTokensSchema,
   SupportedDestinationTokensSchema,
   type UnifoldWallet,
   VerifyAddressSchema,
+  WithdrawalsSchema,
 } from './wire';
+
+/** How a wait is bounded. */
+export type WaitOptions = {
+  /** How long to wait in all, in milliseconds: above 0, at most 86 400 000. Defaults to one hour. */
+  timeoutMs?: number;
+  /** Ends the wait early: it rejects with the signal's reason. */
+  signal?: AbortSignal;
+};
+
+const TX_HASH_PATTERN = /^0x[0-9a-fA-F]{64}$/;
+const DEFAULT_WAIT_MS = 3_600_000;
+const MAX_WAIT_MS = 86_400_000;
+const DEFAULT_POLL_MS = 10_000;
 
 /** What {@link FundsClient.withdraw} takes. */
 export type WithdrawInput = {
@@ -476,5 +496,150 @@ export class FundsClient {
         updatedAt: null,
       },
     };
+  }
+
+  async #withdrawals(call?: CallOptions): Promise<BridgeTransfer[]> {
+    const raw = await this.#post(
+      '/v1/public/transfers/withdrawals',
+      WithdrawalsSchema,
+      { external_user_id: await this.#o.externalUserId() },
+      call,
+    );
+    return raw.data.map(mapWithdrawal);
+  }
+
+  async #deposits(call?: CallOptions): Promise<BridgeTransfer[]> {
+    const raw = await this.#post(
+      '/v1/public/direct_executions/query',
+      ExecutionsSchema,
+      {
+        external_user_id: await this.#o.externalUserId(),
+        action_type: 'deposit',
+      },
+      call,
+    );
+    return raw.data.map(mapExecution);
+  }
+
+  /** The account's deposits and withdrawals the bridge knows of, newest first. */
+  async listTransfers(
+    request: { direction?: BridgeDirection } = {},
+    call?: CallOptions,
+  ): Promise<BridgeTransfer[]> {
+    const { direction } = request;
+    if (
+      direction !== undefined &&
+      direction !== 'deposit' &&
+      direction !== 'withdraw'
+    ) {
+      throw new UserInputError('direction must be "deposit" or "withdraw"');
+    }
+    const [deposits, withdrawals] = await Promise.all([
+      direction === 'withdraw' ? [] : this.#deposits(call),
+      direction === 'deposit' ? [] : this.#withdrawals(call),
+    ]);
+    return [...deposits, ...withdrawals].sort((a, b) =>
+      (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
+    );
+  }
+
+  /**
+   * One transfer. A withdrawal's id is its XO transaction hash, and reads `PENDING` until the
+   * bridge has a record of it. Any other id is a deposit's, and one the bridge does not know
+   * fails with `not_found`.
+   */
+  async fetchTransfer(
+    request: { transferId: string },
+    call?: CallOptions,
+  ): Promise<BridgeTransfer> {
+    const id = request?.transferId;
+    if (typeof id !== 'string' || id === '') {
+      throw new UserInputError(
+        'transferId must be the id of a deposit or a withdrawal',
+      );
+    }
+    if (TX_HASH_PATTERN.test(id)) {
+      const found = (await this.#withdrawals(call)).find(
+        (t) => t.source.transactionHash?.toLowerCase() === id.toLowerCase(),
+      );
+      return found ?? this.#notSeenYet(id);
+    }
+    const found = (await this.#deposits(call)).find((t) => t.transferId === id);
+    if (found === undefined) {
+      throw new XoError(`The bridge has no deposit ${id}`, {
+        code: 'not_found',
+        service: 'unifold',
+      });
+    }
+    return found;
+  }
+
+  #notSeenYet(txHash: string): BridgeTransfer {
+    const { env } = this.#o;
+    return {
+      transferId: txHash,
+      direction: 'withdraw',
+      status: 'PENDING',
+      amountUsd: null,
+      receivedAmount: null,
+      source: {
+        chain: null,
+        chainId: String(env.chainId),
+        tokenAddress: env.contracts.usdc.toLowerCase(),
+        address: null,
+        transactionHash: txHash,
+      },
+      destination: {
+        chain: null,
+        chainId: null,
+        tokenAddress: null,
+        address: null,
+        transactionHash: null,
+      },
+      failureReason: null,
+      createdAt: null,
+      updatedAt: null,
+    };
+  }
+
+  /** Reads a transfer until it is final (`COMPLETE`, `FAILED` or `REFUNDED`). */
+  async waitForTransfer(
+    request: { transferId: string },
+    options: WaitOptions = {},
+  ): Promise<BridgeTransfer> {
+    const timeoutMs = options.timeoutMs ?? DEFAULT_WAIT_MS;
+    if (
+      typeof timeoutMs !== 'number' ||
+      !Number.isFinite(timeoutMs) ||
+      timeoutMs <= 0 ||
+      timeoutMs > MAX_WAIT_MS
+    ) {
+      throw new UserInputError(
+        `timeoutMs must be above 0 and at most ${MAX_WAIT_MS}`,
+      );
+    }
+    const { signal } = options;
+    const pollMs = this.#o.pollMs ?? DEFAULT_POLL_MS;
+    const deadline = Date.now() + timeoutMs;
+    let last: BridgeTransfer | undefined;
+    for (;;) {
+      signal?.throwIfAborted();
+      last = await this.fetchTransfer(request);
+      if (isFinal(last.status)) {
+        return last;
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        break;
+      }
+      await sleep(Math.min(pollMs, left), signal);
+    }
+    throw withLanded(
+      new TimeoutError(
+        `Transfer ${request.transferId} was not final after ${timeoutMs} ms: its last status was ${last.status}. Nothing was cancelled or sent, and it goes on: read it with fetchBridgeTransfer, or wait again`,
+        { code: 'bridge_wait_timeout', service: 'sdk' },
+      ),
+      false,
+    );
   }
 }
