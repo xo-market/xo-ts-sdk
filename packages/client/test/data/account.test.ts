@@ -1226,6 +1226,14 @@ describe('account', () => {
       hasAccess: true,
       inviteCodeId: 'abc',
     });
+    // Mainnet sends it as a number (seen live 2026-12-16): read as text, like the other ids.
+    strict.backend.override = (request) =>
+      request.path === '/api/users/me'
+        ? HttpResponse.json({ ...withoutAccess, inviteCodeId: 42 })
+        : undefined;
+    expect(await strict.client.account.me()).toMatchObject({
+      inviteCodeId: '42',
+    });
     strict.backend.override = (request) =>
       request.path === '/api/users/me'
         ? HttpResponse.json({ ...withoutAccess, hasAccess: 'yes' })

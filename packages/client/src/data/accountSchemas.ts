@@ -134,7 +134,10 @@ export const AccountProfileSchema = defineSchema<AccountProfile>(
       hasAccess: z.boolean().optional(),
       isPrivate: z.boolean(),
       usedInviteCode: z.string().nullish(),
-      inviteCodeId: z.string().nullish(),
+      // Mainnet sends a number; read as text, like the other ids.
+      inviteCodeId: z
+        .union([z.string(), z.number().transform((id) => String(id))])
+        .nullish(),
       hasEnteredReferralCode: z.boolean(),
       lastActiveAt: timestamp.nullish(),
       lastLoginAt: timestamp.nullish(),
