@@ -315,12 +315,21 @@ describe('createChainReader', () => {
       expect(
         await createChainReader(env).getTokenTransfers?.(TX_HASH, USDC),
       ).toEqual({
+        blockNumber: 16n,
         timestamp: Number(BLOCK.timestamp),
-        transfers: [{ from: FROM, to: TO, amount: 3_000_000n }],
+        transfers: [
+          {
+            from: FROM,
+            to: TO,
+            amount: 3_000_000n,
+            blockNumber: 16n,
+            logIndex: 0,
+          },
+        ],
       });
     });
 
-    test('not mined, or reverted: undefined', async () => {
+    test("not mined: undefined; reverted: 'reverted'", async () => {
       node({ eth_getTransactionReceipt: () => null });
       expect(
         await createChainReader(env).getTokenTransfers?.(TX_HASH, USDC),
@@ -331,7 +340,31 @@ describe('createChainReader', () => {
       });
       expect(
         await createChainReader(env).getTokenTransfers?.(TX_HASH, USDC),
-      ).toBeUndefined();
+      ).toBe('reverted');
+    });
+
+    test('getTokenTransfersTo: eth_getLogs for Transfer into the address, in the range', async () => {
+      const seen = node({
+        eth_getLogs: () => [log(USDC, FROM, TO, 3_000_000n)],
+      });
+      expect(
+        await createChainReader(env).getTokenTransfersTo?.(USDC, TO, 10n, 16n),
+      ).toEqual([
+        {
+          from: FROM,
+          to: TO,
+          amount: 3_000_000n,
+          blockNumber: 16n,
+          logIndex: 0,
+        },
+      ]);
+      const [request] = seen;
+      expect(request?.params[0]).toMatchObject({
+        address: USDC,
+        fromBlock: '0xa',
+        toBlock: '0x10',
+        topics: [TRANSFER, null, topic(TO)],
+      });
     });
   });
 

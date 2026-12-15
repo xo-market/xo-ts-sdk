@@ -3082,7 +3082,7 @@ The assets, on one page.
 
 ```ts
 const page = await client.listWithdrawAssets().firstPage();
-const usdcOnBase = page.items.find((a) => a.chain === 'Base' && a.symbol === 'USDC');
+const usdcOnBase = page.items.find((a) => a.chain === 'base' && a.symbol === 'USDC');
 ```
 
 ***
@@ -3825,7 +3825,7 @@ The `transfer` and the mined `transaction`.
 
 #### Throws
 
-`invalid_input`, `asset_not_supported`, `invalid_recipient`,
+`invalid_input` (amount, asset or recipient),
   `insufficient_balance`, `amount_out_of_range` (under the asset's minimum),
   `mfa_not_supported`, `bridge_not_available`, `client_closed`, the rail's refusals (all
   `mayHaveLanded: false`, nothing sent), and the errors of the send, which say

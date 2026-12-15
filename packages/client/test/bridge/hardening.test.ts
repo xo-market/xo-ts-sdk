@@ -53,6 +53,8 @@ describe("the bridge's reads that are POSTs", () => {
         throw new Error('not needed');
       },
       readSend: async () => undefined,
+      blockOf: async () => undefined,
+      sendsTo: async () => [],
     });
     await funds.listTransfers();
     const reads = requests.filter((r) => r.method === 'POST');
@@ -265,10 +267,12 @@ describe('a withdrawal the bridge records only by its own sweep', () => {
     ).toMatchObject({ status: 'COMPLETE' });
   });
 
-  test('one from before the send, or of another amount, is not it', async () => {
+  test('one swept before the send, or of another amount, is not it', async () => {
     const { funds, state } = fundsRig(server);
+    const OLD = `0x${'01'.repeat(32)}`;
+    state.blocks[OLD] = 95n;
     state.withdrawExecutions.push(
-      sweep({ id: 'old', createdAt: '2026-12-15T23:50:00.000Z' }),
+      sweep({ id: 'old', sweepTx: OLD, createdAt: '2026-12-16T00:00:30.000Z' }),
       sweep({ id: 'other', amount: '5000000' }),
     );
     expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
@@ -277,11 +281,14 @@ describe('a withdrawal the bridge records only by its own sweep', () => {
     });
   });
 
-  test('of two after the send, the earliest', async () => {
+  test('of two swept after the send, the one mined first', async () => {
     const { funds, state } = fundsRig(server);
+    const LATER = `0x${'0b'.repeat(32)}`;
+    state.blocks[LATER] = 120n;
     state.withdrawExecutions.push(
       sweep({
         id: 'later',
+        sweepTx: LATER,
         createdAt: '2026-12-16T00:05:00.000Z',
         status: 'pending',
         hashes: [],
@@ -327,6 +334,59 @@ describe('a withdrawal the bridge records only by its own sweep', () => {
     expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
       status: 'PENDING',
       receivedAmount: null,
+    });
+  });
+
+  // Review of PR #22: two withdrawals of the same amount to the same recipient, close together.
+  describe('two sends of the same amount to the same withdraw address', () => {
+    const FIRST_SWEEP = `0x${'f1'.repeat(32)}`;
+    const SECOND_SWEEP = `0x${'f2'.repeat(32)}`;
+    const twoSends = (firstSweptAt: bigint) => {
+      const rig = fundsRig(server);
+      // An earlier send of 3 USDC to the same address, in block 90; SENT_TX is in block 100.
+      rig.state.sendsTo.push({
+        blockNumber: 90n,
+        logIndex: 0,
+        amount: 3_000_000n,
+      });
+      rig.state.blocks[FIRST_SWEEP] = firstSweptAt;
+      rig.state.blocks[SECOND_SWEEP] = 110n;
+      rig.state.withdrawExecutions.push(
+        sweep({ id: 'first', sweepTx: FIRST_SWEEP }),
+        sweep({
+          id: 'second',
+          sweepTx: SECOND_SWEEP,
+          status: 'pending',
+          hashes: [],
+          createdAt: '2026-12-16T00:00:40.000Z',
+        }),
+      );
+      return rig;
+    };
+
+    test("the later send never takes the earlier one's sweep, swept after it", async () => {
+      const { funds } = twoSends(102n);
+      expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+        transferId: SENT_TX,
+        status: 'PENDING',
+      });
+    });
+
+    test('nor when the earlier one was swept before it', async () => {
+      const { funds } = twoSends(95n);
+      expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+        status: 'PENDING',
+      });
+    });
+  });
+
+  test('a reverted send reads FAILED, not PENDING', async () => {
+    const { funds } = fundsRig(server, { sent: 'reverted' });
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      direction: 'withdraw',
+      status: 'FAILED',
+      failureReason: expect.stringContaining('reverted'),
     });
   });
 

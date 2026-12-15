@@ -280,6 +280,8 @@ describe('the funds client', () => {
       throw new Error('not needed');
     },
     readSend: async () => undefined,
+    blockOf: async () => undefined,
+    sendsTo: async () => [],
   });
 
   test.each([

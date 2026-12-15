@@ -1334,7 +1334,7 @@ export interface SecureClient extends PublicClient {
    *   `client_closed`, and the errors of a read.
    * @example
    * const page = await client.listWithdrawAssets().firstPage();
-   * const usdcOnBase = page.items.find((a) => a.chain === 'Base' && a.symbol === 'USDC');
+   * const usdcOnBase = page.items.find((a) => a.chain === 'base' && a.symbol === 'USDC');
    */
   listWithdrawAssets(options?: RequestOptions): Paginated<BridgeAsset>;
 
@@ -1349,7 +1349,7 @@ export interface SecureClient extends PublicClient {
    *
    * @param request - The `asset`, the USDC `amount` and the `recipient`.
    * @returns The `transfer` and the mined `transaction`.
-   * @throws {WithdrawError} `invalid_input`, `asset_not_supported`, `invalid_recipient`,
+   * @throws {WithdrawError} `invalid_input` (amount, asset or recipient),
    *   `insufficient_balance`, `amount_out_of_range` (under the asset's minimum),
    *   `mfa_not_supported`, `bridge_not_available`, `client_closed`, the rail's refusals (all
    *   `mayHaveLanded: false`, nothing sent), and the errors of the send, which say
@@ -2012,15 +2012,34 @@ export async function createSecureClient(
     },
     readSend: async (txHash) => {
       const read = await chain.getTokenTransfers?.(txHash, env.contracts.usdc);
-      if (read === undefined) {
-        return undefined;
+      if (read === undefined || read === 'reverted') {
+        return read;
       }
       const trader = await traderAddress();
       const sent = read.transfers.find((t) => isAddressEqual(t.from, trader));
       return sent === undefined
         ? undefined
-        : { to: sent.to, amount: sent.amount, timestamp: read.timestamp };
+        : {
+            to: sent.to,
+            amount: sent.amount,
+            timestamp: read.timestamp,
+            blockNumber: sent.blockNumber,
+            logIndex: sent.logIndex,
+          };
     },
+    blockOf: async (txHash) => {
+      const read = await chain.getTokenTransfers?.(txHash, env.contracts.usdc);
+      return read === undefined || read === 'reverted'
+        ? undefined
+        : read.blockNumber;
+    },
+    sendsTo: async (to, fromBlock, toBlock) =>
+      (await chain.getTokenTransfersTo?.(
+        env.contracts.usdc,
+        to,
+        fromBlock,
+        toBlock,
+      )) ?? [],
   });
 
   // The live subscriptions of the client: closed with it.

@@ -105,20 +105,52 @@ export interface ChainReader extends ContractReader {
    */
   getTransaction?(hash: Hex): Promise<'found' | 'not_found'>;
   /**
-   * The ERC-20 `Transfer`s of `token` in the mined transaction `hash`, with its block's time
-   * (seconds). Undefined when it is not mined yet, or reverted. A withdrawal reads its USDC
-   * transfer with it, to find the bridge's record of it.
+   * The ERC-20 `Transfer`s of `token` in the mined transaction `hash`, with its block and the
+   * block's time (seconds). `'reverted'` when it reverted; undefined when it is not mined yet.
+   * A withdrawal reads its USDC transfer with it, to find the bridge's record of it.
    */
   getTokenTransfers?(
     hash: Hex,
     token: Address,
-  ): Promise<TokenTransfers | undefined>;
+  ): Promise<TokenTransfers | 'reverted' | undefined>;
+  /** The ERC-20 `Transfer`s of `token` into `to`, in blocks `fromBlock` to `toBlock` (`eth_getLogs`). */
+  getTokenTransfersTo?(
+    token: Address,
+    to: Address,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<TokenTransfer[]>;
+}
+
+/** One ERC-20 `Transfer`, where it sits on chain. */
+export interface TokenTransfer {
+  from: Address;
+  to: Address;
+  amount: bigint;
+  blockNumber: bigint;
+  logIndex: number;
 }
 
 /** What {@link ChainReader.getTokenTransfers} reads from one transaction. */
 export interface TokenTransfers {
+  blockNumber: bigint;
   timestamp: number;
-  transfers: Array<{ from: Address; to: Address; amount: bigint }>;
+  transfers: TokenTransfer[];
+}
+
+function tokenTransfersOf(
+  token: Address,
+  logs: Parameters<typeof parseEventLogs>[0]['logs'],
+): TokenTransfer[] {
+  return parseEventLogs({ abi: erc20Abi, eventName: 'Transfer', logs })
+    .filter((l) => isAddressEqual(l.address, token))
+    .map((l) => ({
+      from: l.args.from,
+      to: l.args.to,
+      amount: l.args.value,
+      blockNumber: l.blockNumber ?? 0n,
+      logIndex: l.logIndex ?? 0,
+    }));
 }
 
 /** Per JSON-RPC request. */
@@ -382,7 +414,7 @@ export function createChainReader(env: EnvironmentConfig): ChainReader {
     async getTokenTransfers(
       hash: Hex,
       token: Address,
-    ): Promise<TokenTransfers | undefined> {
+    ): Promise<TokenTransfers | 'reverted' | undefined> {
       const receipt = await rpc('eth_getTransactionReceipt', () =>
         client
           .getTransactionReceipt({ hash })
@@ -392,24 +424,44 @@ export function createChainReader(env: EnvironmentConfig): ChainReader {
               : Promise.reject(error),
           ),
       );
-      if (receipt === undefined || receipt.status !== 'success') {
+      if (receipt === undefined) {
         return undefined;
+      }
+      if (receipt.status !== 'success') {
+        return 'reverted';
       }
       const block = await rpc('eth_getBlockByNumber', () =>
         client.getBlock({ blockNumber: receipt.blockNumber }),
       );
-      const transfers = parseEventLogs({
-        abi: erc20Abi,
-        eventName: 'Transfer',
-        logs: receipt.logs,
-      })
-        .filter((l) => isAddressEqual(l.address, token))
-        .map((l) => ({
-          from: l.args.from,
-          to: l.args.to,
-          amount: l.args.value,
-        }));
-      return { timestamp: Number(block.timestamp), transfers };
+      return {
+        blockNumber: receipt.blockNumber,
+        timestamp: Number(block.timestamp),
+        transfers: tokenTransfersOf(token, receipt.logs),
+      };
+    },
+
+    async getTokenTransfersTo(
+      token: Address,
+      to: Address,
+      fromBlock: bigint,
+      toBlock: bigint,
+    ): Promise<TokenTransfer[]> {
+      const logs = await rpc('eth_getLogs', () =>
+        client.getLogs({
+          address: token,
+          event: erc20Abi.find(
+            (
+              e,
+            ): e is Extract<(typeof erc20Abi)[number], { name: 'Transfer' }> =>
+              e.type === 'event' && e.name === 'Transfer',
+          ),
+          args: { to },
+          fromBlock,
+          toBlock,
+          strict: true,
+        }),
+      );
+      return tokenTransfersOf(token, logs);
     },
 
     async sendRawTransaction(raw: Hex) {

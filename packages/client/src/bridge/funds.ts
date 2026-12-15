@@ -139,13 +139,27 @@ export interface SentUsdc {
   amount: bigint;
   /** The block's time, in seconds. */
   timestamp: number;
+  /** Where it sits on XO: its block, and its log's index in that block. */
+  blockNumber: bigint;
+  logIndex: number;
+}
+
+/** A USDC transfer into a withdraw address, where it sits on XO. */
+export interface SendInto {
+  blockNumber: bigint;
+  logIndex: number;
+  amount: bigint;
 }
 
 /**
- * How far before a send's block time an execution may be stamped and still be its: the bridge's
- * clock and the chain's are not the same clock.
+ * How far back, in XO blocks, a withdrawal's lookup counts earlier sends to the same withdraw
+ * address: about 25 hours at 1.8 s a block, under the node's 100 000-block `eth_getLogs` cap. The
+ * bridge sweeps a send within minutes, so any send older than this is long matched.
  */
-const CLOCK_SKEW_MS = 60_000;
+const SEND_WINDOW_BLOCKS = 50_000n;
+
+const REVERTED_REASON =
+  'The USDC transfer reverted on XO, so nothing left your wallet';
 
 export interface FundsClientOptions {
   env: EnvironmentConfig;
@@ -162,10 +176,18 @@ export interface FundsClientOptions {
   /** Sends USDC from the trading wallet once and waits for it to be mined. */
   sendUsdc: (to: Address, amount: string) => Promise<TxResult>;
   /**
-   * The trading wallet's USDC transfer in the XO transaction `txHash`; undefined when it is not
-   * mined yet, reverted, or moved no USDC from the trading wallet.
+   * The trading wallet's USDC transfer in the XO transaction `txHash`: `'reverted'` when it
+   * reverted; undefined when it is not mined yet, or moved no USDC from the trading wallet.
    */
-  readSend: (txHash: Hex) => Promise<SentUsdc | undefined>;
+  readSend: (txHash: Hex) => Promise<SentUsdc | 'reverted' | undefined>;
+  /** The XO block of the mined transaction `txHash`; undefined when it is not mined. */
+  blockOf: (txHash: Hex) => Promise<bigint | undefined>;
+  /** USDC transfers into `to` on XO, in blocks `fromBlock` to `toBlock`. */
+  sendsTo: (
+    to: Address,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ) => Promise<SendInto[]>;
   /** How often a wait reads, in milliseconds. */
   pollMs?: number;
 }
@@ -579,9 +601,7 @@ export class FundsClient {
           address: recipient,
           transactionHash: null,
         },
-        failureReason: reverted
-          ? 'The USDC transfer reverted on XO, so nothing left your wallet'
-          : null,
+        failureReason: reverted ? REVERTED_REASON : null,
         createdAt: null,
         updatedAt: null,
       },
@@ -635,31 +655,58 @@ export class FundsClient {
   }
 
   /**
-   * The bridge's execution of the withdrawal funded by `sent`: the earliest on its withdraw
-   * address, of the same amount, stamped after the send. The bridge reuses a withdraw address
-   * for every withdrawal to the same recipient and token, and records only its own sweep out
-   * of it, so the address alone does not tell two withdrawals apart.
+   * The bridge's execution of the withdrawal funded by `sent`. The bridge reuses a withdraw
+   * address for every withdrawal to the same recipient and token, and records only its own
+   * sweep out of it (an XO transaction too), so sends and sweeps of the same amount are paired
+   * in chain order: the k-th send not yet swept when `sent` was mined takes the k-th sweep mined
+   * after it. A sweep is never shared, and never one mined before the send.
    */
-  #executionOf(
+  async #executionOf(
     sent: SentUsdc,
     executions: UnifoldExecution[],
-  ): UnifoldExecution | undefined {
-    const after = sent.timestamp * 1000 - CLOCK_SKEW_MS;
+  ): Promise<UnifoldExecution | undefined> {
     const chainId = String(this.#o.env.chainId);
-    const stamp = (e: UnifoldExecution) => Date.parse(e.created_at ?? '');
-    return executions
-      .filter((e) => {
-        const from = e.deposit_wallet?.address;
-        return (
-          from !== undefined &&
-          isAddress(from, { strict: false }) &&
-          isAddressEqual(from, sent.to) &&
-          e.source_chain_id === chainId &&
-          e.source_amount_base_unit === sent.amount.toString() &&
-          stamp(e) >= after
-        );
-      })
-      .sort((a, b) => stamp(a) - stamp(b))[0];
+    const amount = sent.amount.toString();
+    const from =
+      sent.blockNumber > SEND_WINDOW_BLOCKS
+        ? sent.blockNumber - SEND_WINDOW_BLOCKS
+        : 0n;
+    const sameAmount = executions.filter((e) => {
+      const wallet = e.deposit_wallet?.address;
+      return (
+        wallet !== undefined &&
+        isAddress(wallet, { strict: false }) &&
+        isAddressEqual(wallet, sent.to) &&
+        e.source_chain_id === chainId &&
+        e.source_amount_base_unit === amount &&
+        TX_HASH_PATTERN.test(e.transaction_hash)
+      );
+    });
+    const [sweeps, sends] = await Promise.all([
+      Promise.all(
+        sameAmount.map(async (e) => ({
+          e,
+          block: await this.#o.blockOf(e.transaction_hash as Hex),
+        })),
+      ),
+      this.#o.sendsTo(sent.to, from, sent.blockNumber),
+    ]);
+    const mined = sweeps.filter(
+      (s): s is { e: UnifoldExecution; block: bigint } => s.block !== undefined,
+    );
+    const earlierSends = sends.filter(
+      (s) =>
+        s.amount === sent.amount &&
+        (s.blockNumber < sent.blockNumber ||
+          (s.blockNumber === sent.blockNumber && s.logIndex < sent.logIndex)),
+    ).length;
+    const sweptBefore = mined.filter(
+      (s) => s.block >= from && s.block <= sent.blockNumber,
+    ).length;
+    const after = mined
+      .filter((s) => s.block > sent.blockNumber)
+      .sort((a, b) => (a.block < b.block ? -1 : a.block > b.block ? 1 : 0));
+    return after[Math.max(0, earlierSends - sweptBefore)]?.e;
   }
 
   /** The account's deposits and withdrawals the bridge knows of, newest first. */
@@ -723,8 +770,17 @@ export class FundsClient {
       // The bridge records its own sweep out of the withdraw address, not this transfer into
       // it: find the sweep from what this transfer moved, and report it under this id.
       const sent = await this.#o.readSend(id as Hex);
+      if (sent === 'reverted') {
+        return {
+          ...this.#notSeenYet(id),
+          status: 'FAILED',
+          failureReason: REVERTED_REASON,
+        };
+      }
       const sweep =
-        sent === undefined ? undefined : this.#executionOf(sent, rawExecutions);
+        sent === undefined
+          ? undefined
+          : await this.#executionOf(sent, rawExecutions);
       if (sweep === undefined) {
         return this.#notSeenYet(id);
       }

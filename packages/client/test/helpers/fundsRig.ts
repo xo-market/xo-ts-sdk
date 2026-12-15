@@ -13,6 +13,8 @@ export const INTENT = '0x5555555555555555555555555555555555555555';
 export const SENT_TX = `0x${'cd'.repeat(32)}` as Hex;
 /** The block time of SENT_TX, in seconds: 2026-12-16T00:00:00Z. */
 export const SENT_AT = Date.parse('2026-12-16T00:00:00Z') / 1000;
+/** The XO block SENT_TX was mined in. */
+export const SENT_BLOCK = 100n;
 const USDC_E_XO = '0x80c12230ce677e6f304027a14780edd2a829ab0c';
 
 export type UnifoldCall = {
@@ -55,8 +57,11 @@ export function fundsRig(
     verify?: { valid: boolean; failure_code?: string };
     send?: (to: Address, amount: string) => Promise<TxResult>;
     minimum?: number;
-    /** What `SENT_TX` moved on XO; `null`: not mined yet. Default: 3 USDC to INTENT at SENT_AT. */
-    sent?: SentUsdc | null;
+    /**
+     * What `SENT_TX` moved on XO; `null`: not mined yet. Default: 3 USDC to INTENT at SENT_AT,
+     * in block SENT_BLOCK.
+     */
+    sent?: SentUsdc | 'reverted' | null;
   } = {},
 ) {
   const calls: UnifoldCall[] = [];
@@ -65,6 +70,16 @@ export function fundsRig(
     executions: [] as Array<Record<string, unknown>>,
     withdrawExecutions: [] as Array<Record<string, unknown>>,
     withdrawals: [] as Array<Record<string, unknown>>,
+    /** The XO block of a bridge sweep, by tx hash (lower case). Default 105. */
+    blocks: {} as Record<string, bigint>,
+    /** USDC transfers into INTENT on XO; SENT_TX's own is there by default. */
+    sendsTo: [
+      { blockNumber: SENT_BLOCK, logIndex: 0, amount: 3_000_000n },
+    ] as Array<{
+      blockNumber: bigint;
+      logIndex: number;
+      amount: bigint;
+    }>,
   };
   const record = async (request: Request) => {
     const url = new URL(request.url);
@@ -188,9 +203,19 @@ export function fundsRig(
           to: INTENT as Address,
           amount: 3_000_000n,
           timestamp: SENT_AT,
+          blockNumber: SENT_BLOCK,
+          logIndex: 0,
         }
       );
     },
+    blockOf: async (txHash) => state.blocks[txHash.toLowerCase()] ?? 105n,
+    sendsTo: async (to, fromBlock, toBlock) =>
+      state.sendsTo.filter(
+        (s) =>
+          to.toLowerCase() === INTENT &&
+          s.blockNumber >= fromBlock &&
+          s.blockNumber <= toBlock,
+      ),
     pollMs: 5,
   });
   return { funds, calls, sends, state, usdcE: USDC_E_XO };
