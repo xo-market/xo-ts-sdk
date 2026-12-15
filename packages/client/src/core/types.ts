@@ -35,4 +35,10 @@ export type TokenId = string & { readonly __brand: 'TokenId' };
 export type OrderHash = Hex & { readonly __brand: 'OrderHash' };
 
 /** Where an error came from: a service, the chain, or the SDK itself (`'sdk'`). */
-export type Service = 'backend' | 'orderbook' | 'sponsor' | 'chain' | 'sdk';
+export type Service =
+  | 'backend'
+  | 'orderbook'
+  | 'sponsor'
+  | 'unifold'
+  | 'chain'
+  | 'sdk';

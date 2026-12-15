@@ -69,6 +69,7 @@ import { readProvided } from '../auth/sessionInternal';
 import type { CredentialStore } from '../auth/store';
 import { BridgeClient } from '../bridge/client';
 import { isSameAddress, normalizeAddress } from '../core/address';
+import { checkPublishableKey, type EnvironmentConfig } from '../core/env';
 import {
   makeErrorGuard,
   RateLimitError,
@@ -169,6 +170,11 @@ export interface WalletCredentials {
 
 /** The options of {@link createSecureClient}. Only `signer` is required. */
 export interface SecureClientOptions extends PublicClientOptions {
+  /**
+   * Your own Unifold publishable key (`pk_…`) for deposits and withdrawals, in place of XO's.
+   * A secret key (`sk_…`) is refused.
+   */
+  unifoldPublishableKey?: string;
   /**
    * The wallet that signs: `privateKey(key)` or `signerFrom(account)` from
    * `@xomarket/client/viem`, or a signer of your own. Required.
@@ -1719,6 +1725,29 @@ const IMMEDIATE: Readonly<Record<ImmediateName<typeof allActions>, true>> = {
   listRewardsLeaderboard: true,
 };
 
+/**
+ * The environment with `key` as its Unifold publishable key, or the environment as it is when
+ * no key is given.
+ */
+function withUnifoldKey(
+  env: EnvironmentConfig,
+  key: unknown,
+): EnvironmentConfig {
+  if (key === undefined) {
+    return env;
+  }
+  const publishableKey = checkPublishableKey(key, 'unifoldPublishableKey');
+  if (env.unifold === undefined) {
+    throw new UserInputError(
+      `unifoldPublishableKey: the ${env.name} environment has no unifold to use it with`,
+    );
+  }
+  return Object.freeze({
+    ...env,
+    unifold: Object.freeze({ ...env.unifold, publishableKey }),
+  });
+}
+
 const OPTION_KEYS = [
   'environment',
   'fetch',
@@ -1732,6 +1761,7 @@ const OPTION_KEYS = [
   'shutdownHooks',
   'strictResponses',
   'label',
+  'unifoldPublishableKey',
 ] as const;
 
 /**
@@ -1899,7 +1929,10 @@ export async function createSecureClient(
   if (o.signer === undefined) {
     throw new UserInputError(NO_SIGNER);
   }
-  const env = readEnvironment(o.environment);
+  const env = withUnifoldKey(
+    readEnvironment(o.environment),
+    o.unifoldPublishableKey,
+  );
   const fetchImpl = optionalFunction<typeof fetch>(o.fetch, 'fetch');
   const WebSocketImpl = optionalFunction<typeof WebSocket>(
     o.WebSocket,

@@ -253,6 +253,35 @@ describe('createSecureClient: options', () => {
     expect(wire).toEqual([]);
   });
 
+  test('a secret Unifold key is refused before anything is read, and not repeated', async () => {
+    services();
+    const secret = 'sk_live_do_not_ship_this';
+    const error = await caught(() =>
+      createSecureClient({
+        signer: privateKey(OWNER_PK),
+        unifoldPublishableKey: secret,
+      }),
+    );
+    expect(error).toBeInstanceOf(UserInputError);
+    expect(error.message).toContain('never a secret key');
+    expect(error.message).not.toContain(secret);
+    expect(wire).toEqual([]);
+  });
+
+  test('unifoldPublishableKey on an environment without unifold is refused', async () => {
+    services();
+    const error = await caught(() =>
+      createSecureClient({
+        signer: privateKey(OWNER_PK),
+        environment: testEnv,
+        unifoldPublishableKey: 'pk_test_mine',
+      }),
+    );
+    expect(error).toBeInstanceOf(UserInputError);
+    expect(error.message).toContain('has no unifold');
+    expect(wire).toEqual([]);
+  });
+
   test('credentials are checked first, and never repeated', async () => {
     services();
     const secret = 'not a key, but a SECRET value';

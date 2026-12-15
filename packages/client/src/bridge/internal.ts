@@ -136,7 +136,7 @@ export interface BridgeDeps {
  *   when it has none. Nothing has been sent.
  */
 export function assertBridgeAvailable(env: EnvironmentConfig): void {
-  if (env.bridge !== true) {
+  if (env.unifold === undefined) {
     throw withLanded(
       new UserInputError(
         `The ${env.name} environment has no bridge, so deposits and withdrawals are not available`,

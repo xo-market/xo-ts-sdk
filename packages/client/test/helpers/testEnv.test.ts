@@ -10,19 +10,17 @@ describe('testEnv', () => {
     expect(Object.isFrozen(testEnv)).toBe(true);
     expect(testEnv.name).toBe('test');
     expect(testEnv.chainId).toBe(31337);
-    expect(testEnv.bridge).toBeUndefined();
+    expect('unifold' in testEnv).toBe(false);
     expect(testEnv.sponsorUrl).toBe('https://sponsor.xo.test');
     expect(testEnv.contracts).toEqual(production.contracts);
   });
 
-  it('testEnvWithBridge has the bridge', () => {
+  it('testEnvWithBridge has unifold on a .test host', () => {
     expect(resolveEnvironment(testEnvWithBridge)).toEqual(testEnvWithBridge);
     expect(Object.isFrozen(testEnvWithBridge)).toBe(true);
-    expect(testEnvWithBridge.bridge).toBe(true);
-    expect({ ...testEnvWithBridge, bridge: undefined }).toEqual({
-      ...testEnv,
-      bridge: undefined,
-    });
+    expect(testEnvWithBridge.unifold?.apiUrl).toBe('https://unifold.xo.test');
+    const { unifold: _unifold, ...rest } = testEnvWithBridge;
+    expect(rest).toEqual(testEnv);
   });
 
   it('every testEnv host ends in .test', () => {

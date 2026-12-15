@@ -355,6 +355,7 @@ export const MAIN_TYPES = [
   'TransactionHandle',
   'TransactionReceiptSummary',
   'TransferErc20Request',
+  'UnifoldConfig',
   'UserCpRewards',
   'UserEvent',
   'UserOrderEvent',

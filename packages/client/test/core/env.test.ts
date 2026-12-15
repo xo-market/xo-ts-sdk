@@ -89,7 +89,10 @@ describe('production', () => {
       orderbookMarketWsUrl: 'wss://orderbooks.xo.market/ws/market',
       orderbookUserWsUrl: 'wss://orderbooks.xo.market/ws/user',
       sponsorUrl: MAINNET_SPONSOR_URL,
-      bridge: true,
+      unifold: {
+        apiUrl: 'https://api.unifold.io',
+        publishableKey: production.unifold?.publishableKey,
+      },
       rpcUrl: 'https://rpc-mainnet-2.xo.market',
       siweDomain: 'beta.xo.market',
       siweUri: 'https://beta.xo.market',
@@ -117,8 +120,8 @@ describe('production', () => {
     expect(Object.isFrozen(production.contracts)).toBe(true);
   });
 
-  test('has the bridge', () => {
-    expect(production.bridge).toBe(true);
+  test('has deposits and withdrawals (unifold, with a publishable key)', () => {
+    expect(production.unifold?.publishableKey).toMatch(/^pk_live_/);
   });
 
   test('every contract address is already EIP-55 checksummed', () => {
@@ -335,34 +338,24 @@ describe('URL protocols', () => {
   });
 });
 
-describe('bridge', () => {
-  test('may be omitted, and the result then has no bridge', () => {
+describe('unifold', () => {
+  test('may be omitted, and the result then has no unifold', () => {
     const env = resolveEnvironment(localEnv());
-    expect(env.bridge).toBeUndefined();
-    expect('bridge' in env).toBe(false);
+    expect('unifold' in env).toBe(false);
     expect(
-      'bridge' in resolveEnvironment(localEnv({ bridge: undefined })),
+      'unifold' in resolveEnvironment(localEnv({ unifold: undefined })),
     ).toBe(false);
   });
 
-  test.each([true, false])('%s is kept, in a deep-frozen copy', (bridge) => {
-    const env = resolveEnvironment(localEnv({ bridge }));
-    expect(env.bridge).toBe(bridge);
-    expect('bridge' in env).toBe(true);
-    expect(Object.isFrozen(env)).toBe(true);
-  });
-
   test.each([
-    ['an object', { provider: 'other' }],
-    ['an empty object', {}],
     ['null', null],
-    ['a string', 'true'],
-    ['a number', 1],
-    ['an array', [true]],
-  ])('%s is rejected: the message says it must be a boolean', (_, bridge) => {
-    const error = thrownBy(() => resolveUnchecked(localEnv({ bridge })));
-    expect(error).toBeInstanceOf(UserInputError);
-    expect((error as UserInputError).message).toBe('bridge must be a boolean');
+    ['a string', 'pk_test_x'],
+    ['a missing key', { apiUrl: 'https://u.test' }],
+    ['a missing apiUrl', { publishableKey: 'pk_test_x' }],
+  ])('%s is refused', (_label, unifold) => {
+    expect(() => resolveUnchecked(localEnv({ unifold }))).toThrow(
+      UserInputError,
+    );
   });
 });
 

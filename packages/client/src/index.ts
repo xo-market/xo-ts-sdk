@@ -37,7 +37,11 @@ export {
   type SecureClientOptions,
   type WalletCredentials,
 } from './clients/secure';
-export { type EnvironmentConfig, production } from './core/env';
+export {
+  type EnvironmentConfig,
+  production,
+  type UnifoldConfig,
+} from './core/env';
 export type { Page, Paginated } from './core/paginated';
 export type { RequestOptions } from './core/requestOptions';
 export type { RateLimitUpdate } from './core/transport';

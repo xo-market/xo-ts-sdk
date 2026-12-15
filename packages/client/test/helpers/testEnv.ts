@@ -27,8 +27,13 @@ export const testEnv: EnvironmentConfig = resolveEnvironment({
   kernelVersion: '0.3.1',
 });
 
-/** `testEnv` plus the bridge, for the tests of `xo.bridge`. */
+/** Unifold's fake API in the tests. */
+export const TEST_UNIFOLD_URL = 'https://unifold.xo.test';
+/** The publishable key the tests send to it. */
+export const TEST_UNIFOLD_KEY = 'pk_test_xo';
+
+/** `testEnv` plus deposits and withdrawals (Unifold), for the tests of `xo.bridge`. */
 export const testEnvWithBridge: EnvironmentConfig = resolveEnvironment({
   ...testEnv,
-  bridge: true,
+  unifold: { apiUrl: TEST_UNIFOLD_URL, publishableKey: TEST_UNIFOLD_KEY },
 });
