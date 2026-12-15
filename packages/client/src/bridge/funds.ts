@@ -176,17 +176,23 @@ export class FundsClient {
     });
   }
 
+  /**
+   * A POST to the bridge. `retry: 'read'` for the ones that only read (or get the same
+   * deposit addresses again); a withdrawal address is made once, never retried.
+   */
   async #post<T>(
     path: string,
     schema: DualSchema<T>,
     body: Record<string, unknown>,
-    call?: CallOptions,
+    call: CallOptions | undefined,
+    retry: 'read' | 'none',
   ): Promise<T> {
     const raw = await this.#o.transport.request({
       service: 'unifold',
       method: 'POST',
       path,
       body,
+      retry,
       ...(call === undefined ? {} : { call }),
     });
     return parseResponse(schema, raw, {
@@ -256,13 +262,19 @@ export class FundsClient {
         recipient_address: trader,
       },
       call,
+      // The same addresses every time: safe to ask again.
+      'read',
     );
     const wrong = raw.data.find(
-      (w) => w.recipient_address.toLowerCase() !== trader.toLowerCase(),
+      (w) =>
+        w.recipient_address.toLowerCase() !== trader.toLowerCase() ||
+        w.destination_chain_type !== xo.chainType ||
+        w.destination_chain_id !== xo.chainId ||
+        w.destination_token_address.toLowerCase() !== xo.token.toLowerCase(),
     );
     if (wrong !== undefined) {
       throw new XoError(
-        'The bridge gave a deposit address that does not deliver to your trading wallet: use none of them, and report it',
+        'The bridge gave a deposit address that does not deliver USDC to your trading wallet on XO: use none of them, and report it',
         { code: 'unexpected_response', service: 'unifold' },
       );
     }
@@ -357,6 +369,10 @@ export class FundsClient {
         );
       }
       recipient = getAddress(recipient);
+    } else if (isAddress(recipient, { strict: false })) {
+      throw refused(
+        `recipient is an EVM address, but ${asset.symbol} on ${asset.chain} is not on an EVM chain`,
+      );
     }
     const verified = await this.#post(
       '/v1/public/addresses/verify',
@@ -367,6 +383,8 @@ export class FundsClient {
         token_address: asset.tokenAddress,
         recipient_address: recipient,
       },
+      undefined,
+      'read',
     );
     if (!verified.valid) {
       throw refused(
@@ -381,7 +399,16 @@ export class FundsClient {
       );
     }
     const minimum = await this.#minimumMicro();
-    if (minimum !== undefined && micro < minimum) {
+    if (minimum === undefined) {
+      throw withLanded(
+        new XoError(
+          "The bridge does not list XO's USDC as a withdrawal source right now, so a withdrawal could not be delivered. Nothing was sent: try again later",
+          { code: 'bridge_not_available', service: 'unifold' },
+        ),
+        false,
+      );
+    }
+    if (micro < minimum) {
       throw refused(
         `The smallest withdrawal is ${Number(minimum) / 10 ** USDC_DECIMALS} USDC`,
         'amount_out_of_range',
@@ -404,13 +431,18 @@ export class FundsClient {
       );
     }
     const wallet = evm[0];
-    // Unifold lower-cases what it echoes, so compare without case: two different addresses
-    // or tokens on one chain never differ by case alone.
-    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    // Unifold lower-cases the EVM addresses it echoes, and only those: an EVM address is the
+    // same in any case, a base58 one (Solana) is not.
+    const same = (a: string, b: string) =>
+      asset.chainFamily === 'evm'
+        ? a.toLowerCase() === b.toLowerCase()
+        : a === b;
     if (
       !same(wallet.recipient_address, recipient) ||
+      wallet.destination_chain_type !== chainTypeOf(asset.chainFamily) ||
       wallet.destination_chain_id !== asset.chainId ||
-      !same(wallet.destination_token_address, asset.tokenAddress)
+      !same(wallet.destination_token_address, asset.tokenAddress) ||
+      (wallet.action_type !== undefined && wallet.action_type !== 'withdraw')
     ) {
       throw untrusted(
         'The bridge gave a withdrawal address that does not deliver what was asked, where it was asked',
@@ -463,6 +495,8 @@ export class FundsClient {
           destination_token_address: checked.asset.tokenAddress,
           recipient_address: checked.recipient,
         },
+        undefined,
+        'none',
       );
       intent = this.#intentOf(
         raw.data,
@@ -532,24 +566,36 @@ export class FundsClient {
         WithdrawalsSchema,
         { external_user_id: await this.#o.externalUserId() },
         call,
+        'read',
       ),
     );
     return raw === undefined ? [] : raw.data.map(mapWithdrawal);
   }
 
   async #deposits(call?: CallOptions): Promise<BridgeTransfer[]> {
+    return this.#executions('deposit', call);
+  }
+
+  /** The bridge's executions of one kind: deposits, or the onward legs of withdrawals. */
+  async #executions(
+    direction: BridgeDirection,
+    call?: CallOptions,
+  ): Promise<BridgeTransfer[]> {
     const raw = await noneIfUnknownUser(
       this.#post(
         '/v1/public/direct_executions/query',
         ExecutionsSchema,
         {
           external_user_id: await this.#o.externalUserId(),
-          action_type: 'deposit',
+          action_type: direction,
         },
         call,
+        'read',
       ),
     );
-    return raw === undefined ? [] : raw.data.map(mapExecution);
+    return raw === undefined
+      ? []
+      : raw.data.map((row) => mapExecution(row, direction));
   }
 
   /** The account's deposits and withdrawals the bridge knows of, newest first. */
@@ -590,10 +636,23 @@ export class FundsClient {
       );
     }
     if (TX_HASH_PATTERN.test(id)) {
-      const found = (await this.#withdrawals(call)).find(
-        (t) => t.source.transactionHash?.toLowerCase() === id.toLowerCase(),
-      );
-      return found ?? this.#notSeenYet(id);
+      // A withdrawal shows up in either list of the bridge, keyed by the XO transfer that
+      // funded it: the withdrawals, and the executions of withdraw addresses (which the XO
+      // website follows). The withdrawal row wins; an execution is read as the withdrawal.
+      const sameTx = (t: BridgeTransfer) =>
+        t.source.transactionHash?.toLowerCase() === id.toLowerCase();
+      const [withdrawals, executions] = await Promise.all([
+        this.#withdrawals(call),
+        this.#executions('withdraw', call),
+      ]);
+      const row = withdrawals.find(sameTx);
+      if (row !== undefined) {
+        return row;
+      }
+      const execution = executions.find(sameTx);
+      return execution === undefined
+        ? this.#notSeenYet(id)
+        : { ...execution, transferId: id };
     }
     const found = (await this.#deposits(call)).find((t) => t.transferId === id);
     if (found === undefined) {

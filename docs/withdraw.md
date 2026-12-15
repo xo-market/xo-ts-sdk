@@ -34,9 +34,11 @@ console.log(`${transfer.transferId}: sent in ${transaction.transactionHash}`);
 
 - the amount: a number above 0 with at most 6 decimals (`invalid_input`);
 - the asset: one `listWithdrawAssets` lists (`invalid_input`);
-- the recipient: a valid address on the asset's chain (`invalid_input`);
+- the recipient: a valid address on the asset's chain, never a `0x` address for a non-EVM
+  chain (`invalid_input`);
 - your balance: you hold the amount (`insufficient_balance`);
-- the bridge's minimum: `amount_out_of_range`, whose message names it.
+- the bridge's minimum: `amount_out_of_range`, whose message names it;
+- the bridge takes withdrawals from XO right now (`bridge_not_available`).
 
 It then sends your USDC once, to an address the bridge made for this withdrawal. The recipient
 check only proves the address is valid. Check that it's the right one yourself.

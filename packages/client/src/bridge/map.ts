@@ -3,6 +3,7 @@ import { formatUnits } from 'viem';
 import type { DecimalString } from '../core/types';
 import type {
   BridgeAsset,
+  BridgeDirection,
   BridgeLeg,
   BridgeTransfer,
   BridgeTransferStatus,
@@ -150,12 +151,15 @@ function decimalOf(
   return formatUnits(BigInt(baseUnits), decimals) as DecimalString;
 }
 
-/** A deposit, from `direct_executions/query`. */
-export function mapExecution(raw: UnifoldExecution): BridgeTransfer {
+/** An execution, from `direct_executions/query`: a deposit, or a withdrawal's onward leg. */
+export function mapExecution(
+  raw: UnifoldExecution,
+  direction: BridgeDirection = 'deposit',
+): BridgeTransfer {
   const delivered = raw.destination_transaction_hashes;
   return {
     transferId: raw.id,
-    direction: 'deposit',
+    direction,
     status: mapExecutionStatus(raw.status),
     amountUsd: (raw.source_amount_usd ?? null) as DecimalString | null,
     receivedAmount: decimalOf(

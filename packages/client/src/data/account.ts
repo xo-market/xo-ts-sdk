@@ -53,14 +53,9 @@ export class AccountApi {
   }
 
   /**
-   * The metadata of the account's API keys (`GET /auth/api-keys`, `account:read`), newest
-   * first, revoked and expired ones included. One page. The key itself is never listed.
-   *
-   * **The backend lists at most 100 keys**, the newest 100 by creation time, revoked and
-   * expired ones counting, so on an account that has made many keys an old key can be missing
-   * from the list (a long-lived key given as `credentials.backend.apiKey`, for one).
+   * The account's finished deposits and withdrawals (`GET /users/me/bridge-activities`),
+   * newest first, page by page.
    */
-  /** The account's finished deposits and withdrawals, newest first, page by page. */
   bridgeActivities(
     params?: BridgeActivitiesParams,
     call?: CallOptions,
@@ -79,6 +74,14 @@ export class AccountApi {
     );
   }
 
+  /**
+   * The metadata of the account's API keys (`GET /auth/api-keys`, `account:read`), newest
+   * first, revoked and expired ones included. One page. The key itself is never listed.
+   *
+   * **The backend lists at most 100 keys**, the newest 100 by creation time, revoked and
+   * expired ones counting, so on an account that has made many keys an old key can be missing
+   * from the list (a long-lived key given as `credentials.backend.apiKey`, for one).
+   */
   apiKeys(call?: CallOptions): Paginator<ApiKeyInfo> {
     return singlePage(
       () => this.deps.get('account.apiKeys', ApiKeysSchema, { call }),

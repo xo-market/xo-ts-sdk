@@ -59,6 +59,7 @@ export function fundsRig(
   const sends: Array<{ to: Address; amount: string }> = [];
   const state = {
     executions: [] as Array<Record<string, unknown>>,
+    withdrawExecutions: [] as Array<Record<string, unknown>>,
     withdrawals: [] as Array<Record<string, unknown>>,
   };
   const record = async (request: Request) => {
@@ -95,6 +96,10 @@ export function fundsRig(
     }),
     http.post(`${base}/deposit_addresses`, async ({ request }) => {
       const { body } = await record(request);
+      const echo = (value: unknown) =>
+        body?.destination_chain_type === 'ethereum'
+          ? String(value).toLowerCase()
+          : String(value);
       const wallet = (chainType: string, address: string, id: string) => ({
         id,
         chain_type: chainType,
@@ -102,10 +107,9 @@ export function fundsRig(
         address,
         destination_chain_type: body?.destination_chain_type,
         destination_chain_id: body?.destination_chain_id,
-        destination_token_address: String(
-          body?.destination_token_address,
-        ).toLowerCase(),
-        recipient_address: String(body?.recipient_address).toLowerCase(),
+        // Live Unifold lower-cases EVM addresses only; base58 keeps its case.
+        destination_token_address: echo(body?.destination_token_address),
+        recipient_address: echo(body?.recipient_address),
         is_primary: chainType === 'ethereum',
         is_transit_wallet: false,
         action_type: body?.action_type ?? 'deposit',
@@ -137,10 +141,14 @@ export function fundsRig(
       });
     }),
     http.post(`${base}/direct_executions/query`, async ({ request }) => {
-      await record(request);
+      const { body } = await record(request);
+      const rows =
+        body?.action_type === 'withdraw'
+          ? state.withdrawExecutions
+          : state.executions;
       return HttpResponse.json({
-        data: state.executions,
-        total_count: state.executions.length,
+        data: rows,
+        total_count: rows.length,
         has_more: false,
       });
     }),
