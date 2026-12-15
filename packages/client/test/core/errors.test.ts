@@ -373,24 +373,9 @@ describe('XoError secrets', () => {
     expect('userOpHash' in plain.toJSON()).toBe(false);
   });
 
-  test('toJSON includes paymentId when the error has one, next to mayHaveLanded, and leaves it out otherwise', () => {
-    const e = new TransactionFailedError('unsure', { mayHaveLanded: true });
-    Object.defineProperty(e, 'paymentId', {
-      value: 'pay_1',
-      enumerable: true,
-      configurable: true,
-    });
-    expect(e.paymentId).toBe('pay_1');
-    expect(e.toJSON()).toMatchObject({
-      name: 'TransactionFailedError',
-      mayHaveLanded: true,
-      paymentId: 'pay_1',
-    });
-    expect(JSON.parse(JSON.stringify(e))).toMatchObject({
-      paymentId: 'pay_1',
-    });
+  test('an error has no paymentId: the retired bridge set it, nothing does now', () => {
     expect('paymentId' in new XoError('m').toJSON()).toBe(false);
-    expect(new XoError('m').paymentId).toBeUndefined();
+    expect('paymentId' in new XoError('m')).toBe(false);
   });
 
   test('toJSON returns a fresh object each time', () => {

@@ -902,8 +902,7 @@ describe('SponsoredRail: failures', () => {
 // ---------------------------------------------------------------------------
 
 describe('SponsoredRail preflight: an earlier transaction of the owner that may still land', () => {
-  // The check `xo.bridge.withdraw()` makes before it confirms a quote and spends its one-time
-  // funding claim: two nonce reads of the owner (the executor), and this process's record of
+  // The check a withdrawal makes before it sends its one USDC transfer: two nonce reads of the owner (the executor), and this process's record of
   // what it handed over.
   const nonceReads = (owner = OWNER) => [
     { method: 'getNonce', args: [owner, 'latest'] },

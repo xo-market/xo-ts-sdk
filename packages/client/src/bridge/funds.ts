@@ -119,7 +119,7 @@ type Query = Record<string, string | undefined>;
 /**
  * The engine behind the deposit and withdrawal members of the secure client.
  *
- * @internal
+ * Internal: no entry of the package exports it.
  */
 export class FundsClient {
   readonly #o: FundsClientOptions;

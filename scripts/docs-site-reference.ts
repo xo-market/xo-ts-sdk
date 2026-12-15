@@ -120,7 +120,7 @@ const AREA_RULES: [AreaSlug, string[]][] = [
     'account',
     ['account/', 'wallet/', 'viem.ts', 'actions/onchain', 'actions/wallets'],
   ],
-  ['bridge', ['bridge/', 'actions/bridge', 'models/bridge']],
+  ['bridge', ['bridge/', 'actions/bridge', 'models/funds']],
   ['realtime', ['realtime/', 'actions/subscriptions', 'models/realtime']],
   ['auth', ['auth/', 'node.ts']],
   ['signing', ['signing/']],

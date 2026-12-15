@@ -6,13 +6,33 @@ import {
   AccountProfileSchema,
   type ApiKeyInfo,
   ApiKeysSchema,
+  BridgeActivitiesPageSchema,
+  type BridgeActivity,
   type PublicProfile,
   PublicProfileSchema,
   type UserStats,
   UserStatsSchema,
 } from './accountSchemas';
 import type { DataDeps } from './internal';
-import { singlePage } from './pages';
+import { paged, singlePage } from './pages';
+import { closedQuery, type Field, field } from './params';
+
+/** The filters of {@link AccountApi.bridgeActivities}. */
+export type BridgeActivitiesParams = {
+  /** Finished on or after this time (ISO 8601). */
+  dateFrom?: string;
+  /** Finished on or before this time; a bare date covers the whole UTC day. */
+  dateTo?: string;
+  take?: number;
+  page?: number;
+};
+
+const BRIDGE_ACTIVITIES_SPEC = {
+  dateFrom: field.str(),
+  dateTo: field.str(),
+  take: field.int(1, 100),
+  page: field.int(1),
+} satisfies Record<keyof BridgeActivitiesParams, Field>;
 
 /**
  * The account itself: its profile and its API keys. Every method is a `shared` route
@@ -40,6 +60,25 @@ export class AccountApi {
    * expired ones counting, so on an account that has made many keys an old key can be missing
    * from the list (a long-lived key given as `credentials.backend.apiKey`, for one).
    */
+  /** The account's finished deposits and withdrawals, newest first, page by page. */
+  bridgeActivities(
+    params?: BridgeActivitiesParams,
+    call?: CallOptions,
+  ): Paginator<BridgeActivity> {
+    const query = closedQuery(
+      'account.bridgeActivities',
+      params,
+      BRIDGE_ACTIVITIES_SPEC,
+    );
+    return paged(
+      this.deps,
+      'account.bridgeActivities',
+      BridgeActivitiesPageSchema,
+      query,
+      { call },
+    );
+  }
+
   apiKeys(call?: CallOptions): Paginator<ApiKeyInfo> {
     return singlePage(
       () => this.deps.get('account.apiKeys', ApiKeysSchema, { call }),

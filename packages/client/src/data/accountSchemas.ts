@@ -7,7 +7,7 @@
 import { z } from 'zod';
 import { defineSchema, type ObjFactory } from '../core/schema';
 import type { DecimalString } from '../core/types';
-import { arrayOf, decimalString } from './schemas';
+import { arrayOf, decimalString, pageOf } from './schemas';
 
 const timestamp = z.string();
 
@@ -343,4 +343,35 @@ export const UserStatsSchema = defineSchema<UserStats>((obj) =>
     marketsTraded: z.number().nullable(),
     winRate: z.number().nullable(),
   }),
+);
+
+/** One finished deposit or withdrawal, from `GET /users/me/bridge-activities`. */
+export interface BridgeActivity {
+  activityType: 'deposit' | 'withdrawal' | (string & {});
+  status: 'SUCCESS' | 'FAILED' | (string & {});
+  /** In dollars, two decimals. */
+  amountUsd: string;
+  /** The bridge's id for it, or a hash. */
+  transactionHash: string;
+  originChainId: number;
+  /** The on-chain hash, when known. */
+  onchainTransactionHash: string | null;
+  /** When it finished. */
+  date: string;
+  /** Conviction points earned (deposits); nullable 2-decimal string. */
+  cpEarned?: string | null;
+}
+
+export const BridgeActivitiesPageSchema = pageOf<BridgeActivity>(
+  (obj, enumOf) =>
+    obj({
+      activityType: enumOf(['deposit', 'withdrawal']),
+      status: enumOf(['SUCCESS', 'FAILED']),
+      amountUsd: z.string(),
+      transactionHash: z.string(),
+      originChainId: z.number(),
+      onchainTransactionHash: z.string().nullable(),
+      date: z.string(),
+      cpEarned: z.string().nullish(),
+    }),
 );

@@ -1,4 +1,5 @@
 import type { DecimalString } from '../core/types';
+import type { BridgeActivity } from '../data/accountSchemas';
 
 /**
  * A family of chains that share an address format: `evm` (Ethereum, Base, Arbitrum and the
@@ -107,3 +108,18 @@ export type BridgeHistoryItem = {
   /** Conviction points earned, for a deposit. `null` when none. */
   cpEarned: DecimalString | null;
 };
+
+/**
+ * Maps a finished bridge activity to the {@link BridgeHistoryItem} model. Internal: not
+ * exported from the package.
+ */
+export function toBridgeHistoryItem(raw: BridgeActivity): BridgeHistoryItem {
+  return {
+    direction: raw.activityType === 'withdrawal' ? 'withdraw' : 'deposit',
+    status: raw.status,
+    amountUsd: raw.amountUsd as DecimalString,
+    transactionHash: raw.onchainTransactionHash ?? raw.transactionHash,
+    completedAt: raw.date,
+    cpEarned: (raw.cpEarned ?? null) as DecimalString | null,
+  };
+}

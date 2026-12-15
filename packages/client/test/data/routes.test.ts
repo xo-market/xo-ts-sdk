@@ -316,6 +316,13 @@ const CASES: Case[] = [
     keyed: true,
   },
   {
+    name: 'account.bridgeActivities',
+    call: (c) => c.account.bridgeActivities().firstPage(),
+    path: '/api/users/me/bridge-activities',
+    query: { page: '1' },
+    keyed: true,
+  },
+  {
     name: 'account.apiKeys',
     call: (c) => c.account.apiKeys().toArray(200),
     path: '/api/auth/api-keys',

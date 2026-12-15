@@ -49,14 +49,6 @@ export class XoError extends Error {
    */
   declare readonly orderHash?: OrderHash;
   /**
-   * The id of the bridge payment the failed operation was about, for
-   * `fetchBridgePayment({ paymentId })` and `waitForBridgePayment({ paymentId })`. Set on the
-   * errors of reading a payment and on every error raised after a quote was confirmed;
-   * `undefined` otherwise. When `mayHaveLanded` is true, read the payment by this id before
-   * doing anything else, and never confirm the quote again.
-   */
-  declare readonly paymentId?: string;
-  /**
    * The topic an error of a live subscription is about: `'market'`, `'user'`, `'portfolio'` or
    * `'activity'`. Set on the errors a subscription handle reports, so you know whose state to
    * read again; `undefined` on `subscription_overflow`, which is about the whole handle, and on
@@ -92,7 +84,6 @@ export class XoError extends Error {
       requestId: this.requestId,
       message: this.message,
       orderHash: this.orderHash,
-      paymentId: this.paymentId,
       topic: this.topic,
       mayHaveLanded: this.mayHaveLanded,
       ...this.extraJson(),

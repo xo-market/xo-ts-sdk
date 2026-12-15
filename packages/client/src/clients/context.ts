@@ -1,7 +1,7 @@
 import type { ChainReader } from '../account/chain';
 import type { AccountClient } from '../account/client';
 import type { Session } from '../auth/session';
-import type { BridgeClient } from '../bridge/client';
+import type { FundsClient } from '../bridge/funds';
 import type { Clock } from '../core/clock';
 import type { EnvironmentConfig } from '../core/env';
 import type { DataClient } from '../data/client';
@@ -31,7 +31,7 @@ export interface SecureParts {
   /** On chain: balances, approvals, transfers, merge and redeem, sent through the rail. */
   readonly account: AccountClient;
   /** Deposits into XO and withdrawals out of it. */
-  readonly bridge: BridgeClient;
+  readonly bridge: FundsClient;
   /**
    * Throws a `UserInputError` `client_closed` (`mayHaveLanded: false`) once the client is closed
    * or signed out. A secure action calls it before it signs or sends anything.

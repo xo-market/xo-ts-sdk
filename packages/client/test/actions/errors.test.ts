@@ -20,14 +20,13 @@ import {
   ListPositionsError,
 } from '../../src/actions/account';
 import {
-  CreateDepositError,
-  FetchBridgePaymentError,
-  ListBridgeAssetsError,
-  ListBridgePaymentsError,
-  QuoteDepositError,
-  QuoteWithdrawalError,
-  VerifyBridgePaymentError,
-  WaitForBridgePaymentError,
+  FetchBridgeTransferError,
+  FetchDepositAddressesError,
+  ListBridgeHistoryError,
+  ListBridgeTransfersError,
+  ListDepositAssetsError,
+  ListWithdrawAssetsError,
+  WaitForBridgeTransferError,
   WithdrawError,
 } from '../../src/actions/bridge';
 import {
@@ -208,12 +207,13 @@ const SIGNED_IN_READS: Array<[string, Guard]> = [
     'FetchRewardsLeaderboardStandingError',
     FetchRewardsLeaderboardStandingError,
   ],
-  ['ListBridgeAssetsError', ListBridgeAssetsError],
-  ['QuoteDepositError', QuoteDepositError],
-  ['QuoteWithdrawalError', QuoteWithdrawalError],
-  ['FetchBridgePaymentError', FetchBridgePaymentError],
-  ['WaitForBridgePaymentError', WaitForBridgePaymentError],
-  ['ListBridgePaymentsError', ListBridgePaymentsError],
+  ['ListDepositAssetsError', ListDepositAssetsError],
+  ['FetchDepositAddressesError', FetchDepositAddressesError],
+  ['ListWithdrawAssetsError', ListWithdrawAssetsError],
+  ['ListBridgeTransfersError', ListBridgeTransfersError],
+  ['FetchBridgeTransferError', FetchBridgeTransferError],
+  ['WaitForBridgeTransferError', WaitForBridgeTransferError],
+  ['ListBridgeHistoryError', ListBridgeHistoryError],
 ];
 // The sends of a signed-in client: those of a read, and a TransactionFailedError for the send.
 const SENDS: Array<[string, Guard]> = [
@@ -222,9 +222,7 @@ const SENDS: Array<[string, Guard]> = [
   ['RedeemPositionsError', RedeemPositionsError],
   ['RedeemAllPositionsError', RedeemAllPositionsError],
   ['TransferErc20Error', TransferErc20Error],
-  ['CreateDepositError', CreateDepositError],
   ['WithdrawError', WithdrawError],
-  ['VerifyBridgePaymentError', VerifyBridgePaymentError],
 ];
 
 describe('the error guards of the actions', () => {
