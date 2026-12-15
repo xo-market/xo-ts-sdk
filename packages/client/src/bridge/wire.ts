@@ -158,8 +158,9 @@ export interface UnifoldExecution {
   destination_token_address: string;
   source_amount_base_unit: string;
   source_amount_usd?: string;
-  destination_amount_base_unit: string;
-  destination_amount_usd?: string;
+  /** Null while a swap is in flight (seen live). */
+  destination_amount_base_unit?: string | null;
+  destination_amount_usd?: string | null;
   created_at?: string;
   updated_at?: string;
   /** Null while the delivery is in flight (seen live). */
@@ -194,8 +195,8 @@ const execution = (obj: ObjFactory, enumOf: EnumFactory) =>
     destination_token_address: z.string(),
     source_amount_base_unit: z.string(),
     source_amount_usd: z.string().optional(),
-    destination_amount_base_unit: z.string(),
-    destination_amount_usd: z.string().optional(),
+    destination_amount_base_unit: z.string().nullish(),
+    destination_amount_usd: z.string().nullish(),
     created_at: z.string().optional(),
     updated_at: z.string().optional(),
     explorer_url: z.string(),

@@ -315,6 +315,21 @@ describe('a withdrawal the bridge records only by its own sweep', () => {
     });
   });
 
+  test('a swap in flight (no destination amounts yet, null) reads PENDING', async () => {
+    // Live 2026-12-16, a withdrawal to native ETH on Base, before the swap settled.
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push({
+      ...sweep({ status: 'pending', hashes: [] }),
+      destination_token_address: 'native',
+      destination_amount_base_unit: null,
+      destination_amount_usd: null,
+    });
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'PENDING',
+      receivedAmount: null,
+    });
+  });
+
   test('a send not mined yet reads PENDING', async () => {
     const { funds, state } = fundsRig(server, { sent: null });
     state.withdrawExecutions.push(sweep({}));
