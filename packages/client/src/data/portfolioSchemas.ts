@@ -77,7 +77,14 @@ export interface PortfolioMarketInfo {
   /** The creator fee, in basis points. */
   creatorBps: number;
   cpEnabled: boolean;
-  creator?: { id: number; cpPoints?: number; tier?: string } | null;
+  creator?: {
+    id: number;
+    cpPoints?: number;
+    tier?: string;
+    username?: string | null;
+    profilePictureUrl?: string | null;
+    verified?: boolean;
+  } | null;
   collateralToken: PortfolioToken;
   /** Only once the market has resolved. */
   winningOutcomeId?: number | null;
@@ -144,6 +151,18 @@ export interface PortfolioPosition {
   /** Conviction points accrued and not yet settled in this market. */
   unsettledCp: DecimalString;
   lifetimeEarnedCp: DecimalString;
+  /** The trading fees paid, in raw token units. */
+  feeAmount?: RawUnitsString | null;
+  /** What the position cost, in raw token units. */
+  costBasis?: RawUnitsString | null;
+  /** The stake that settled, in dollars. */
+  settledStake?: DecimalString | null;
+  /** What the settled position paid out, in dollars. `null` before it pays. */
+  settledPayout?: DecimalString | null;
+  /** The shares bought that settled. */
+  settledSharesBought?: DecimalString | null;
+  /** Whether the position was sold before the market settled. */
+  exitedBeforeSettlement?: boolean;
 }
 
 /** A position inside a summary row: it also carries the current price and its performance. */
@@ -165,6 +184,10 @@ export interface PortfolioMarket extends PortfolioMarketInfo {
   /** Total PnL of the positions, in USD. */
   totalPnL: DecimalString;
   transactionCounts: number;
+  /** Sent on summary rows; its shape isn't settled yet, so it is kept as it comes. */
+  effectiveFeeConfig?: unknown;
+  /** Sent on summary rows; its shape isn't settled yet, so it is kept as it comes. */
+  outcomes?: unknown;
 }
 
 const portfolioToken = (obj: ObjFactory) =>
@@ -193,10 +216,15 @@ const marketInfoFields = (obj: ObjFactory, enumOf: EnumFactory) => ({
     id: z.number(),
     cpPoints: z.number().optional(),
     tier: z.string().optional(),
+    username: z.string().nullish(),
+    profilePictureUrl: z.string().nullish(),
+    verified: z.boolean().optional(),
   }).nullish(),
   collateralToken: portfolioToken(obj),
   winningOutcomeId: z.number().nullish(),
   event: eventPlacementSchema(obj).nullish(),
+  resolvedAt: timestamp.nullish(),
+  closedAt: timestamp.nullish(),
 });
 
 const positionFields = (obj: ObjFactory, enumOf: EnumFactory) => ({
@@ -234,6 +262,12 @@ const positionFields = (obj: ObjFactory, enumOf: EnumFactory) => ({
   effectiveCurrentValue: decimalString,
   unsettledCp: decimalString,
   lifetimeEarnedCp: decimalString,
+  feeAmount: rawUnits.nullish(),
+  costBasis: rawUnits.nullish(),
+  settledStake: decimalString.nullish(),
+  settledPayout: decimalString.nullish(),
+  settledSharesBought: decimalString.nullish(),
+  exitedBeforeSettlement: z.boolean().optional(),
 });
 
 export const portfolioPositionSchema = (obj: ObjFactory, enumOf: EnumFactory) =>
@@ -252,6 +286,9 @@ export const portfolioMarketSchema = (obj: ObjFactory, enumOf: EnumFactory) =>
     totalStake: decimalString,
     totalPnL: decimalString,
     transactionCounts: z.number(),
+    // Sent on summary rows, null on every row seen so far: kept as they come.
+    effectiveFeeConfig: z.unknown().optional(),
+    outcomes: z.unknown().optional(),
   });
 
 export const PortfolioSummaryPageSchema = pageOf<PortfolioMarket>(

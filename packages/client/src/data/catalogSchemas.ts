@@ -123,6 +123,8 @@ export interface EventPlacement {
   groupTitle: string | null;
   eventSortOrder: number;
   eventMedia: EventMedia[];
+  /** Mirrors the market type. Sent on portfolio rows, `null` when unset. */
+  type?: number | null;
 }
 
 export const eventPlacementSchema = (obj: ObjFactory) =>
@@ -140,6 +142,7 @@ export const eventPlacementSchema = (obj: ObjFactory) =>
     groupTitle: z.string().nullable(),
     eventSortOrder: z.number(),
     eventMedia: z.array(eventMediaSchema(obj)),
+    type: z.number().nullish(),
   });
 
 /** The liquidity rewards programme summary embedded on a market placement. */
@@ -215,6 +218,10 @@ export interface CatalogEvent {
   graduatedAt: string | null;
   creatorId: number | null;
   creator: { id: number; username: string } | null;
+  /** Whether the event is live now. Left out by backends older than 2026-12. */
+  isLive?: boolean;
+  /** How the live state is set, such as `manual` or `automatic`. */
+  liveSource?: string | null;
   /** Left out (not an empty array) when the event has no media, except on an event tree. */
   media?: EventMedia[];
 }
@@ -238,6 +245,8 @@ const eventFields = (obj: ObjFactory) => ({
   graduatedAt: timestamp.nullable(),
   creatorId: z.number().nullable(),
   creator: obj({ id: z.number(), username: z.string() }).nullable(),
+  isLive: z.boolean().optional(),
+  liveSource: z.string().nullish(),
   media: z.array(eventMediaSchema(obj)).optional(),
 });
 
@@ -381,6 +390,8 @@ export interface BrowseEvent {
   eventMedia: EventMedia[];
   graduatedAt?: string | null;
   type?: number | null;
+  isLive?: boolean;
+  liveSource?: string | null;
 }
 
 /** A market inside an event card of the browse catalogue. */
@@ -426,6 +437,8 @@ const browseItemSchema = (obj: ObjFactory, enumOf: EnumFactory) =>
       eventMedia: z.array(eventMediaSchema(obj)),
       graduatedAt: timestamp.nullish(),
       type: z.number().nullish(),
+      isLive: z.boolean().optional(),
+      liveSource: z.string().nullish(),
     }).optional(),
     markets: z
       .array(

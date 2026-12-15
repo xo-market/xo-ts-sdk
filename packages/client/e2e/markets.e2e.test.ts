@@ -439,27 +439,19 @@ describeLive('Live markets, events and the catalog on mainnet (strict)', () => {
       }
     });
 
-    test('GET /v1/events/:eventId/activity (not offered by the SDK) refuses includeSubEvents, true and false', async () => {
-      // The backend checks the flag as a boolean but receives it as text, so any value is a 400
-      // today. This documents it for the day the backend fixes it: this test then fails, and
-      // the route can be added.
+    test('GET /v1/events/:eventId/activity (not offered by the SDK yet) accepts includeSubEvents, true and false', async () => {
+      // The backend used to refuse this flag with a 400 whatever its value. It reads it as a
+      // boolean now, so the route can join the SDK.
       for (const value of ['true', 'false']) {
-        const failure = await live(`events activity (${value})`, async () =>
-          liveTransport()
-            .request({
-              service: 'backend',
-              method: 'GET',
-              path: `/api/v1/events/${event.id}/activity`,
-              query: { take: 1, includeSubEvents: value },
-              auth: 'none',
-            })
-            .then(
-              () => undefined,
-              (error: unknown) => error,
-            ),
+        await live(`events activity (${value})`, () =>
+          liveTransport().request({
+            service: 'backend',
+            method: 'GET',
+            path: `/api/v1/events/${event.id}/activity`,
+            query: { take: 1, includeSubEvents: value },
+            auth: 'none',
+          }),
         );
-        expect(failure, value).toBeInstanceOf(XoError);
-        expect((failure as XoError).status).toBe(400);
       }
     });
   });

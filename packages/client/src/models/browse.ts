@@ -32,6 +32,10 @@ export type BrowseEvent = {
   };
   /** Extra data XO keeps on the event, as it is. */
   metadata: Record<string, unknown>;
+  /** Whether the event is live now, such as a match in play. */
+  isLive: boolean;
+  /** How the live state is set, such as `manual` or `automatic`. `null` when not live. */
+  liveSource: string | null;
   /** The event's CLOB markets with two outcomes, each with its label in `groupItemTitle`. */
   markets: Market[];
 };
@@ -95,6 +99,8 @@ export function toBrowseItem(raw: RawBrowseItem): BrowseItem | undefined {
       endDate: raw.expiresAt ?? null,
       metrics: { volume: raw.totalVolumeInUSD ?? null },
       metadata: { ...event.metadata },
+      isLive: event.isLive ?? false,
+      liveSource: event.liveSource ?? null,
       markets,
     },
   };

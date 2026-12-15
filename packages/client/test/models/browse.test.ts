@@ -193,6 +193,8 @@ describe('toBrowseItem', () => {
       'endDate',
       'id',
       'image',
+      'isLive',
+      'liveSource',
       'markets',
       'metadata',
       'metrics',
