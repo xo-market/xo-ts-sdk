@@ -1,7 +1,7 @@
-# Variable: QuoteWithdrawalError
+# Variable: ListBridgeHistoryError
 
 ```ts
-QuoteWithdrawalError: ErrorGuard<
+ListBridgeHistoryError: ErrorGuard<
   | XoError
   | UserInputError
   | AuthRequiredError
@@ -10,8 +10,7 @@ QuoteWithdrawalError: ErrorGuard<
   | TransportError
   | TimeoutError
   | RequestAbortedError
-  | UnexpectedResponseError
-| SigningError>;
+| UnexpectedResponseError>;
 ```
 
-The guard of QuoteWithdrawalError.
+The guard of ListBridgeHistoryError.

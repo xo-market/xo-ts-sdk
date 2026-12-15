@@ -19,6 +19,12 @@
           "slug": "quickstart",
           "description": "Sign in, buy 1 USDC of an outcome and see your position.",
           "sidebarTitle": "Place your first order"
+        },
+        {
+          "source": "migrating-from-0.5.md",
+          "slug": "migrating-from-0-5",
+          "description": "Move from 0.5 to 0.6: deposits and withdrawals over the new bridge.",
+          "sidebarTitle": "Migrate from 0.5"
         }
       ]
     },
@@ -71,12 +77,12 @@
         {
           "source": "deposit.md",
           "slug": "deposit",
-          "description": "Move USDC into XO from another network."
+          "description": "Send tokens from another network; they land as USDC in XO."
         },
         {
           "source": "withdraw.md",
           "slug": "withdraw",
-          "description": "Move USDC out of XO to another network."
+          "description": "Send USDC out of XO as a token on another network."
         }
       ]
     },

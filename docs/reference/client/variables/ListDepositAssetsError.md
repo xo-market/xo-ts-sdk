@@ -1,7 +1,7 @@
-# Variable: ListBridgeAssetsError
+# Variable: ListDepositAssetsError
 
 ```ts
-ListBridgeAssetsError: ErrorGuard<
+ListDepositAssetsError: ErrorGuard<
   | XoError
   | UserInputError
   | AuthRequiredError
@@ -10,8 +10,7 @@ ListBridgeAssetsError: ErrorGuard<
   | TransportError
   | TimeoutError
   | RequestAbortedError
-  | UnexpectedResponseError
-| SigningError>;
+| UnexpectedResponseError>;
 ```
 
-The guard of ListBridgeAssetsError.
+The guard of ListDepositAssetsError.

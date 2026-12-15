@@ -1,7 +1,7 @@
-# Variable: QuoteDepositError
+# Variable: ListWithdrawAssetsError
 
 ```ts
-QuoteDepositError: ErrorGuard<
+ListWithdrawAssetsError: ErrorGuard<
   | XoError
   | UserInputError
   | AuthRequiredError
@@ -10,8 +10,7 @@ QuoteDepositError: ErrorGuard<
   | TransportError
   | TimeoutError
   | RequestAbortedError
-  | UnexpectedResponseError
-| SigningError>;
+| UnexpectedResponseError>;
 ```
 
-The guard of QuoteDepositError.
+The guard of ListWithdrawAssetsError.

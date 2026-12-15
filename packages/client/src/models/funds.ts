@@ -12,7 +12,7 @@ export type BridgeDirection = 'deposit' | 'withdraw';
 
 /**
  * A token on one chain that a deposit can be sent in, or a withdrawal can deliver. Pass it, or
- * its `assetId`, to {@link withdraw}.
+ * its `assetId`, to {@link SecureClient.withdraw}.
  */
 export type BridgeAsset = {
   /** The SDK's id for this token on this chain: `<chainFamily>:<chainId>:<tokenAddress>`. */

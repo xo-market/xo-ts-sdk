@@ -1,102 +1,80 @@
 # Deposit
 
-Whatever token you pay in lands as USDC in your trading wallet.
+Send a listed token to your deposit address, and it lands as USDC in your trading wallet.
 
 > [!WARNING]
-> Send a deposit's funds once. After a timeout or an error with `mayHaveLanded: true`, read the
-> payment with `fetchBridgePayment` before you send anything.
+> Send only a listed token, on its own chain, to the address of that chain's family. Send at
+> least the token's `minimumUsd`: a smaller deposit may not arrive.
 
 ## 1. Pick a token
 
 <!-- snippet: docs/snippets/deposit.ts#deposit-asset -->
 ```ts
-const { items } = await client
-  .listBridgeAssets({ direction: 'deposit' })
-  .firstPage();
+const { items } = await client.listDepositAssets().firstPage();
 const usdc = items.find((a) => a.symbol === 'USDC' && a.chain === 'base');
 if (usdc === undefined) {
   throw new Error('USDC on Base is not listed');
 }
+console.log(`Send at least $${usdc.minimumUsd ?? '0'} of ${usdc.symbol}`);
 ```
 
-## 2. Get a quote
+Each asset has its chain, its token address and its `minimumUsd`.
 
-<!-- snippet: docs/snippets/deposit.ts#deposit-quote -->
+## 2. Get your deposit address
+
+<!-- snippet: docs/snippets/deposit.ts#deposit-address -->
 ```ts
-const [quote] = await client.quoteDeposit({
-  assetId: usdc.assetId,
-  amount: '25',
-});
-if (quote === undefined) {
-  throw new Error('No quote');
+const addresses = await client.fetchDepositAddresses();
+const address = addresses.find((a) => a.chainFamily === usdc.chainFamily);
+if (address === undefined) {
+  throw new Error(`No ${usdc.chainFamily} deposit address`);
 }
-console.log(`${quote.output.amount} USDC lands, fees ${quote.fees.total}`);
+console.log(`Send ${usdc.symbol} on ${usdc.chain} to ${address.address}`);
 ```
 
-A quote moves nothing; the first lands the most. An amount out of range fails with
-`amount_out_of_range`, which names the limits.
+You have one address per chain family (`evm`, `solana`, `bitcoin`, and so on). Your addresses
+don't change, so you can send to them again and again. One EVM address takes every EVM chain
+listed.
 
-## 3. Confirm the deposit
+## 3. Send the funds
 
-<!-- snippet: docs/snippets/deposit.ts#deposit-confirm -->
+The SDK does not send deposits. From any wallet, send the token on its chain to the address.
+The bridge swaps it to USDC and delivers it to your trading wallet, usually within minutes.
+
+## 4. Track it
+
+<!-- snippet: docs/snippets/deposit.ts#deposit-track -->
 ```ts
-const payment = await client.createDeposit({ quote });
-const { deposit } = payment;
-if (payment.status !== 'AWAITING_FUNDS' || deposit === null) {
-  throw new Error(`${payment.paymentId} is ${payment.status}: send nothing`);
+const { items } = await client
+  .listBridgeTransfers({ direction: 'deposit' })
+  .firstPage();
+const [latest] = items;
+if (latest !== undefined) {
+  const done = await client.waitForBridgeTransfer({
+    transferId: latest.transferId,
+  }); // up to an hour
+  console.log(`${done.transferId}: ${done.status}, ${done.amountUsd} USD`);
 }
-console.log(
-  `Send ${deposit.amount} to ${deposit.address} on ${deposit.chain} before ${payment.fundBy}`,
-);
 ```
 
-Confirm before the quote's `acceptBy`. The address is for this payment only.
+Only `COMPLETE` means the USDC arrived. A timed-out wait does not stop the deposit. The
+statuses are listed under [Transfer status](withdraw.md#transfer-status).
 
-## 4. Send the funds
+## History
 
-The SDK does not send deposits. From any wallet, send `deposit.amount` to `deposit.address` on
-`deposit.chain`, once, before `fundBy`. After that, the payment expires.
-
-## 5. Wait for it
-
-<!-- snippet: docs/snippets/deposit.ts#deposit-wait -->
+<!-- snippet: docs/snippets/deposit.ts#bridge-history -->
 ```ts
-const done = await client.waitForBridgePayment({ paymentId }); // up to an hour
-console.log(`${paymentId}: ${done.status}`);
+for await (const page of client.listBridgeHistory({
+  dateFrom: '2026-12-01',
+})) {
+  for (const item of page.items) {
+    console.log(item.completedAt, item.direction, item.amountUsd);
+  }
+}
 ```
 
-Only `COMPLETE` means the USDC arrived. A timed-out wait does not stop the payment.
-
-## Payment status
-
-Read a payment with `fetchBridgePayment({ paymentId })`, or list yours, newest first, with
-`listBridgePayments()`.
-
-| Status | Meaning |
-| --- | --- |
-| `CONFIRM_UNKNOWN` | Unknown if the confirm worked. Read it again; send nothing. |
-| `NEEDS_VERIFICATION` | Waiting for your owner wallet to sign. |
-| `AWAITING_FUNDS` | Waiting for the funds. |
-| `PROCESSING` | Delivering. |
-| `COMPLETE` | Delivered. Final. |
-| `HALTED` | Stopped; may still finish. See `recoveryUrl`. |
-| `EXPIRED` | Not funded in time. Final. |
-| `TAINTED` | Will not complete. Final. Report the `paymentId` to gm@xo.market. |
-
-## Sign when the bridge asks
-
-<!-- snippet: docs/snippets/deposit.ts#bridge-verify -->
-```ts
-const verify: VerifyCallback = (request) => {
-  console.log(`${request.paymentId} asks you to sign:`, request.decoded);
-  return approve(request);
-};
-
-const payment = await client.createDeposit({ quote, verify });
-```
-
-Nothing is signed unless `verify` returns `true` for every item. Without it, the call fails with
-`verification_required`. Finish with `verifyBridgePayment({ paymentId: error.paymentId, verify })`.
+`listBridgeHistory` reads XO's record of your finished deposits and withdrawals.
+`listBridgeTransfers` reads the bridge's live view, including transfers still in progress.
 
 ## Next steps
 

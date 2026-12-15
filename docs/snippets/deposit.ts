@@ -1,68 +1,52 @@
 // Code that docs/deposit.md quotes: type-checked, never run.
 
-import type {
-  DepositQuote,
-  SecureClient,
-  VerificationRequest,
-  VerifyCallback,
-} from '@xomarket/client';
+import type { SecureClient } from '@xomarket/client';
 
 export async function depositSteps(client: SecureClient) {
   // #region deposit-asset
-  const { items } = await client
-    .listBridgeAssets({ direction: 'deposit' })
-    .firstPage();
+  const { items } = await client.listDepositAssets().firstPage();
   const usdc = items.find((a) => a.symbol === 'USDC' && a.chain === 'base');
   if (usdc === undefined) {
     throw new Error('USDC on Base is not listed');
   }
+  console.log(`Send at least $${usdc.minimumUsd ?? '0'} of ${usdc.symbol}`);
   // #endregion deposit-asset
 
-  // #region deposit-quote
-  const [quote] = await client.quoteDeposit({
-    assetId: usdc.assetId,
-    amount: '25',
-  });
-  if (quote === undefined) {
-    throw new Error('No quote');
+  // #region deposit-address
+  const addresses = await client.fetchDepositAddresses();
+  const address = addresses.find((a) => a.chainFamily === usdc.chainFamily);
+  if (address === undefined) {
+    throw new Error(`No ${usdc.chainFamily} deposit address`);
   }
-  console.log(`${quote.output.amount} USDC lands, fees ${quote.fees.total}`);
-  // #endregion deposit-quote
+  console.log(`Send ${usdc.symbol} on ${usdc.chain} to ${address.address}`);
+  // #endregion deposit-address
 
-  // #region deposit-confirm
-  const payment = await client.createDeposit({ quote });
-  const { deposit } = payment;
-  if (payment.status !== 'AWAITING_FUNDS' || deposit === null) {
-    throw new Error(`${payment.paymentId} is ${payment.status}: send nothing`);
-  }
-  console.log(
-    `Send ${deposit.amount} to ${deposit.address} on ${deposit.chain} before ${payment.fundBy}`,
-  );
-  // #endregion deposit-confirm
-
-  return payment;
+  return address;
 }
 
-export async function waitForDeposit(client: SecureClient, paymentId: string) {
-  // #region deposit-wait
-  const done = await client.waitForBridgePayment({ paymentId }); // up to an hour
-  console.log(`${paymentId}: ${done.status}`);
-  // #endregion deposit-wait
-  return done;
+export async function trackDeposits(client: SecureClient) {
+  // #region deposit-track
+  const { items } = await client
+    .listBridgeTransfers({ direction: 'deposit' })
+    .firstPage();
+  const [latest] = items;
+  if (latest !== undefined) {
+    const done = await client.waitForBridgeTransfer({
+      transferId: latest.transferId,
+    }); // up to an hour
+    console.log(`${done.transferId}: ${done.status}, ${done.amountUsd} USD`);
+  }
+  // #endregion deposit-track
 }
 
-export async function bridgeVerify(
-  client: SecureClient,
-  quote: DepositQuote,
-  approve: (request: VerificationRequest) => Promise<boolean>,
-) {
-  // #region bridge-verify
-  const verify: VerifyCallback = (request) => {
-    console.log(`${request.paymentId} asks you to sign:`, request.decoded);
-    return approve(request);
-  };
-
-  const payment = await client.createDeposit({ quote, verify });
-  // #endregion bridge-verify
-  return payment;
+export async function bridgeHistory(client: SecureClient) {
+  // #region bridge-history
+  for await (const page of client.listBridgeHistory({
+    dateFrom: '2026-12-01',
+  })) {
+    for (const item of page.items) {
+      console.log(item.completedAt, item.direction, item.amountUsd);
+    }
+  }
+  // #endregion bridge-history
 }

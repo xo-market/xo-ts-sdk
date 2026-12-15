@@ -8,21 +8,31 @@ What [SecureClient.withdraw](../interfaces/SecureClient.md#withdraw) takes.
 
 ## Properties
 
-### quote
+### amount
 
 ```ts
-quote: WithdrawalQuote;
+amount: string;
 ```
 
-One of the quotes `quoteWithdrawal` gave. Its amount is the most that is sent.
+How much USDC leaves the trading wallet, such as `'25'`: at most 6 decimals.
 
 ***
 
-### verify?
+### asset
 
 ```ts
-verify?: VerifyCallback;
+asset: BridgeAsset | string;
 ```
 
-Approves each thing the owner wallet is asked to sign, when the bridge asks for it, as for
-`createDeposit`.
+What the recipient gets: an asset from `listWithdrawAssets`, or its `assetId`.
+
+***
+
+### recipient
+
+```ts
+recipient: string;
+```
+
+Who receives it, as the asset's chain writes addresses. A valid address that is wrong
+cannot be undone: check it before you withdraw.

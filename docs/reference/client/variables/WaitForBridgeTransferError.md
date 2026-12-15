@@ -1,7 +1,7 @@
-# Variable: WaitForBridgePaymentError
+# Variable: WaitForBridgeTransferError
 
 ```ts
-WaitForBridgePaymentError: ErrorGuard<
+WaitForBridgeTransferError: ErrorGuard<
   | XoError
   | UserInputError
   | AuthRequiredError
@@ -10,8 +10,7 @@ WaitForBridgePaymentError: ErrorGuard<
   | TransportError
   | TimeoutError
   | RequestAbortedError
-  | UnexpectedResponseError
-| SigningError>;
+| UnexpectedResponseError>;
 ```
 
-The guard of WaitForBridgePaymentError.
+The guard of WaitForBridgeTransferError.

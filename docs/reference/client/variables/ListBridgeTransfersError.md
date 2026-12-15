@@ -1,7 +1,7 @@
-# Variable: ListBridgePaymentsError
+# Variable: ListBridgeTransfersError
 
 ```ts
-ListBridgePaymentsError: ErrorGuard<
+ListBridgeTransfersError: ErrorGuard<
   | XoError
   | UserInputError
   | AuthRequiredError
@@ -10,8 +10,7 @@ ListBridgePaymentsError: ErrorGuard<
   | TransportError
   | TimeoutError
   | RequestAbortedError
-  | UnexpectedResponseError
-| SigningError>;
+| UnexpectedResponseError>;
 ```
 
-The guard of ListBridgePaymentsError.
+The guard of ListBridgeTransfersError.

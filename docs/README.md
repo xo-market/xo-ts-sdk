@@ -7,6 +7,10 @@ trading and moving funds. It runs on your server, with Node 22 or later or Bun.
 - **[GitHub](https://github.com/xo-market/xo-ts-sdk)**: The SDK's source.
 - **[npm](https://www.npmjs.com/package/@xomarket/client)**: The `@xomarket/client` package.
 
+> [!NOTE]
+> Upgrading from 0.5? Deposits and withdrawals changed in 0.6. See
+> [Migrating from 0.5](migrating-from-0.5.md).
+
 ## Quickstart
 
 Install the SDK and viem:

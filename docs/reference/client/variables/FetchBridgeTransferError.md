@@ -1,7 +1,7 @@
-# Variable: FetchBridgePaymentError
+# Variable: FetchBridgeTransferError
 
 ```ts
-FetchBridgePaymentError: ErrorGuard<
+FetchBridgeTransferError: ErrorGuard<
   | XoError
   | UserInputError
   | AuthRequiredError
@@ -10,8 +10,7 @@ FetchBridgePaymentError: ErrorGuard<
   | TransportError
   | TimeoutError
   | RequestAbortedError
-  | UnexpectedResponseError
-| SigningError>;
+| UnexpectedResponseError>;
 ```
 
-The guard of FetchBridgePaymentError.
+The guard of FetchBridgeTransferError.

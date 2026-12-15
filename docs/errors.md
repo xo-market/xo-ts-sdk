@@ -25,14 +25,15 @@ Errors are safe to log, since keys and secrets are removed. To report a problem,
 
 ## If `mayHaveLanded` is true
 
-The order, cancel, transaction or payment may have gone through. The SDK never sends it again.
+The order, cancel, transaction or withdrawal may have gone through. The SDK never sends it again.
 Reconcile it before you send anything again:
 
 - Order: `reconcileOrder({ orderHash: error.orderHash })`. A `not_found` is not proof, so check
   again later.
 - Cancel: read `listOpenOrders()`.
 - Transaction: look up `error.transactionHash`, or your signer's transaction with `error.nonce`.
-- Deposit or withdrawal: read `fetchBridgePayment({ paymentId: error.paymentId })`.
+- Withdrawal: look up `error.transactionHash` as for a transaction, then read
+  `fetchBridgeTransfer({ transferId: error.transactionHash })`.
 
 ## Requests and input
 
@@ -61,7 +62,7 @@ Reconcile it before you send anything again:
 | `chain_not_configured` | `UserInputError` | A bug. Report it. |
 | `rail_not_configured` | `UserInputError` | A bug. Report it. |
 | `sponsor_not_configured` | `UserInputError` | Leave out `environment`, or set `sponsorUrl`. |
-| `bridge_not_available` | `UserInputError` | Leave out `environment`. |
+| `bridge_not_available` | `XoError` | Leave out `environment`, or give it `unifold`. |
 | `direct_rail_eoa_only` | `UserInputError` | Leave out `rail` for a smart wallet. |
 | `direct_rail_single_call` | `UserInputError` | Leave out `rail`. |
 | `signer_mismatch` | `UserInputError` | Sign with the owner's key. |
@@ -154,32 +155,17 @@ come back this way too.
 
 ## Deposits and withdrawals
 
-To check a payment, read `fetchBridgePayment({ paymentId: error.paymentId })`.
+A withdrawal checks everything before it sends, so its errors come with `mayHaveLanded:
+false`, unless the send itself failed. `insufficient_balance` is under On chain.
 
 | Code | Class | What to do |
 | --- | --- | --- |
-| `bridge_funding_mismatch` | `TransactionFailedError` | Nothing was sent. Check the payment. |
-| `bridge_funding_claimed` | `TransactionFailedError` | This call sent no USDC. Follow the message. |
-| `bridge_wait_timeout` | `TimeoutError` | Check the payment. Never confirm or fund it again. |
-| `bridge_wait_callback_failed` | `XoError` | A bug. Report it. |
-| `verification_required` | `AuthRequiredError` | Finish it with `verifyBridgePayment`. |
-| `verification_payload_refused` | `SigningError` | Don't sign it another way. Report it. |
-| `funding_already_claimed` | `RequestRejectedError` | Comes as `bridge_funding_claimed`. |
-| `asset_not_supported` | `RequestRejectedError` | Use an asset from `listBridgeAssets`. |
-| `amount_invalid` | `RequestRejectedError` | Too many decimal places. |
-| `amount_out_of_range` | `RequestRejectedError` | Quote within the limits in the message. |
-| `recipient_invalid` | `RequestRejectedError` | Check `recipient`. Withdrawals are final. |
-| `recipient_family_unsupported` | `RequestRejectedError` | Withdraw to EVM networks or Solana. |
-| `owner_unknown` | `RequestRejectedError` | Report the account's address. |
-| `payment_not_found` | `RequestRejectedError` | Check the id. Unconfirmed quotes go after an hour. |
-| `quote_expired` | `RequestRejectedError` | Quote again, and confirm before `acceptBy`. |
-| `verification_failed` | `RequestRejectedError` | Call `verifyBridgePayment` again. |
-| `payment_not_awaiting_verification` | `RequestRejectedError` | Check the payment's `status`. |
-| `payment_not_awaiting_funds` | `RequestRejectedError` | It may be funded. Check the payment first. |
-| `not_a_withdrawal` | `RequestRejectedError` | Fund a deposit yourself. |
-| `cursor_invalid` | `RequestRejectedError` | Start `listBridgePayments()` again. |
-| `bridge_unavailable` | `RequestRejectedError` | Quote again. After a confirm, check the payment. |
-| `bridge_rejected` | `RequestRejectedError` | Quote again. After a confirm, check the payment. |
+| `amount_out_of_range` | `UserInputError` | Withdraw at least the minimum in the message. |
+| `mfa_not_supported` | `XoError` | The account uses two-factor withdrawals. Withdraw from the XO website. |
+| `bridge_wait_timeout` | `TimeoutError` | The transfer is still going. Wait again, or check it later. |
+| `not_found` | `XoError` | No deposit has that `transferId`. Check it. |
+| `mfa_required` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
+| `mfa_invalid` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
 
 ## Real-time data
 

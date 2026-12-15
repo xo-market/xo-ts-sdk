@@ -4,4 +4,4 @@
 type BridgeDirection = "deposit" | "withdraw";
 ```
 
-Which way money moves: a `deposit` into XO or a `withdraw` out of it.
+Which way money moves: into the trading wallet (`deposit`) or out of it (`withdraw`).
