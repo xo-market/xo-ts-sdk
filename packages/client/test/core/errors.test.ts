@@ -373,24 +373,9 @@ describe('XoError secrets', () => {
     expect('userOpHash' in plain.toJSON()).toBe(false);
   });
 
-  test('toJSON includes paymentId when the error has one, next to mayHaveLanded, and leaves it out otherwise', () => {
-    const e = new TransactionFailedError('unsure', { mayHaveLanded: true });
-    Object.defineProperty(e, 'paymentId', {
-      value: 'pay_1',
-      enumerable: true,
-      configurable: true,
-    });
-    expect(e.paymentId).toBe('pay_1');
-    expect(e.toJSON()).toMatchObject({
-      name: 'TransactionFailedError',
-      mayHaveLanded: true,
-      paymentId: 'pay_1',
-    });
-    expect(JSON.parse(JSON.stringify(e))).toMatchObject({
-      paymentId: 'pay_1',
-    });
+  test('an error has no paymentId: the retired bridge set it, nothing does now', () => {
     expect('paymentId' in new XoError('m').toJSON()).toBe(false);
-    expect(new XoError('m').paymentId).toBeUndefined();
+    expect('paymentId' in new XoError('m')).toBe(false);
   });
 
   test('toJSON returns a fresh object each time', () => {
@@ -399,6 +384,28 @@ describe('XoError secrets', () => {
     first.message = 'changed';
     expect(e.toJSON().message).toBe('m');
     expect(e.message).toBe('m');
+  });
+
+  test("the bridge's `error_type` is the code, after the other places a code is read", () => {
+    const unknown = parse('unifold', 404, {
+      status_code: 404,
+      error_type: 'user_not_found',
+      message: 'User not found',
+    });
+    expect(unknown).toMatchObject({
+      code: 'user_not_found',
+      message: 'User not found',
+      status: 404,
+    });
+    // `error` still wins when both are there.
+    expect(
+      parse('unifold', 400, { error: 'bad_request', error_type: 'other_code' })
+        .code,
+    ).toBe('bad_request');
+    // Not a code: ignored.
+    expect(parse('unifold', 404, { error_type: 'Not Found' }).code).toBe(
+      'http_404',
+    );
   });
 
   test('parseServiceError redacts an API key echoed by the server', () => {

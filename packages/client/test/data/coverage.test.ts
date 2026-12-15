@@ -290,13 +290,6 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/badges/:tokenId', 'shared'],
   ['GET', '/api/badges/:tokenId/eligibility', 'shared'],
   ['GET', '/api/bridge/has-bridged', 'shared'],
-  ['GET', '/api/bridge/halliday/assets', 'shared'],
-  ['GET', '/api/bridge/halliday/payments', 'shared'],
-  ['POST', '/api/bridge/halliday/payments', 'shared'],
-  ['GET', '/api/bridge/halliday/payments/:paymentId', 'shared'],
-  ['POST', '/api/bridge/halliday/payments/:paymentId/funding-claim', 'shared'],
-  ['POST', '/api/bridge/halliday/payments/:paymentId/verification', 'shared'],
-  ['POST', '/api/bridge/halliday/quotes', 'shared'],
   ['GET', '/api/contests', 'public'],
   ['GET', '/api/contests/:slug', 'public'],
   ['GET', '/api/contests/:slug/leaderboard', 'public'],
@@ -384,6 +377,7 @@ async function callEverything(client: DataClient): Promise<void> {
   await client.activity.marketActivities().firstPage();
   await client.activity.stats();
   await client.account.me();
+  await client.account.bridgeActivities().firstPage();
   await client.account.apiKeys().toArray(200);
   await client.rewards.earningPools().firstPage();
   await client.rewards.groups().firstPage();
@@ -584,30 +578,15 @@ describe('coverage', () => {
     expect(FRONTEND_ONLY).not.toMatch(/XO-\d+/);
   });
 
-  test('the seven bridge routes are skipped because the bridge client calls them, not the data client', () => {
-    const bridge = coverage.skipped.filter((r) =>
-      r.path.startsWith('/api/bridge/halliday/'),
-    );
-    expect(bridge.map((r) => key(r.method, r.path)).sort()).toEqual([
-      'GET /api/bridge/halliday/assets',
-      'GET /api/bridge/halliday/payments',
-      'GET /api/bridge/halliday/payments/:paymentId',
-      'POST /api/bridge/halliday/payments',
-      'POST /api/bridge/halliday/payments/:paymentId/funding-claim',
-      'POST /api/bridge/halliday/payments/:paymentId/verification',
-      'POST /api/bridge/halliday/quotes',
-    ]);
-    for (const entry of bridge) {
-      expect(entry.reason, key(entry.method, entry.path)).toBe(
-        'the bridge client (BridgeClient) calls it, not the data client',
-      );
-      // Skipped, never also covered.
-      expect(
-        coverage.covered.some(
-          (r) => r.path === entry.path && r.method === entry.method,
-        ),
-      ).toBe(false);
-    }
+  test('no route of the retired bridge is listed: deposits and withdrawals go through Unifold', () => {
+    const all = [...coverage.covered, ...coverage.skipped];
+    expect(all.filter((r) => r.path.includes('/halliday/'))).toEqual([]);
+    expect(
+      coverage.covered.some(
+        (r) =>
+          r.method === 'GET' && r.path === '/api/users/me/bridge-activities',
+      ),
+    ).toBe(true);
   });
 
   test('the seven Stories routes are skipped: they are not part of the SDK yet', () => {

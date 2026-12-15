@@ -73,6 +73,10 @@ export type Event = {
   metadata: Record<string, unknown>;
   /** Who created the event. */
   creators: EventCreator[];
+  /** Whether the event is live now, such as a match in play. */
+  isLive: boolean;
+  /** How the live state is set, such as `manual` or `automatic`. `null` when not live. */
+  liveSource: string | null;
   /**
    * The event's CLOB markets with two outcomes, the markets of its sub-events included.
    * `null` when the source did not load them. Each market carries its label in
@@ -220,6 +224,8 @@ export function toEvent(raw: RawEventRow): Event {
       raw.creator === null
         ? []
         : [{ id: String(raw.creator.id), username: raw.creator.username }],
+    isLive: raw.isLive ?? false,
+    liveSource: raw.liveSource ?? null,
     markets: marketsOf(raw),
   };
 }

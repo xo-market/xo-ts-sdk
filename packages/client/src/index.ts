@@ -37,7 +37,11 @@ export {
   type SecureClientOptions,
   type WalletCredentials,
 } from './clients/secure';
-export { type EnvironmentConfig, production } from './core/env';
+export {
+  type EnvironmentConfig,
+  production,
+  type UnifoldConfig,
+} from './core/env';
 export type { Page, Paginated } from './core/paginated';
 export type { RequestOptions } from './core/requestOptions';
 export type { RateLimitUpdate } from './core/transport';
@@ -313,44 +317,33 @@ export type {
 // ---------------------------------------------------------------------------
 
 export {
-  type BridgePaymentRequest,
   BridgeReadError,
   BridgeSendError,
-  CreateDepositError,
-  type CreateDepositRequest,
-  FetchBridgePaymentError,
-  ListBridgeAssetsError,
-  type ListBridgeAssetsRequest,
-  ListBridgePaymentsError,
-  type ListBridgePaymentsRequest,
-  QuoteDepositError,
-  type QuoteDepositRequest,
-  QuoteWithdrawalError,
-  type QuoteWithdrawalRequest,
-  VerifyBridgePaymentError,
-  type VerifyBridgePaymentRequest,
-  WaitForBridgePaymentError,
-  type WaitForBridgePaymentOptions,
+  type BridgeTransferRequest,
+  type BridgeWithdrawal,
+  FetchBridgeTransferError,
+  FetchDepositAddressesError,
+  ListBridgeHistoryError,
+  type ListBridgeHistoryRequest,
+  ListBridgeTransfersError,
+  type ListBridgeTransfersRequest,
+  ListDepositAssetsError,
+  ListWithdrawAssetsError,
+  WaitForBridgeTransferError,
+  type WaitForBridgeTransferOptions,
   WithdrawError,
   type WithdrawRequest,
 } from './actions/bridge';
 export type {
-  VerificationRequest,
-  VerifyCallback,
-} from './bridge/verification';
-export type {
-  BridgeAmount,
   BridgeAsset,
-  BridgeDeposit,
   BridgeDirection,
-  BridgeFees,
-  BridgePayment,
-  BridgePaymentStatus,
-  BridgeVerificationItem,
-  BridgeWithdrawal,
-  DepositQuote,
-  WithdrawalQuote,
-} from './models/bridge';
+  BridgeHistoryItem,
+  BridgeLeg,
+  BridgeTransfer,
+  BridgeTransferStatus,
+  ChainFamily,
+  DepositAddress,
+} from './models/funds';
 
 // ---------------------------------------------------------------------------
 // Liquidity rewards

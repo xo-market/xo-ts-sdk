@@ -4,29 +4,10 @@
 type BridgeAsset = object;
 ```
 
-A token a deposit can be paid in, or a withdrawal can be sent as.
+A token on one chain that a deposit can be sent in, or a withdrawal can deliver. Pass it, or
+its `assetId`, to [SecureClient.withdraw](../interfaces/SecureClient.md#withdraw).
 
 ## Properties
-
-### address
-
-```ts
-address: string;
-```
-
-The token's address on its network.
-
-***
-
-### addressFamily
-
-```ts
-addressFamily: string;
-```
-
-The address family of the network, such as `EVM` or `SOLANA`.
-
-***
 
 ### assetId
 
@@ -34,7 +15,7 @@ The address family of the network, such as `EVM` or `SOLANA`.
 assetId: string;
 ```
 
-The asset id, `network:address`. Pass it back as the asset of a quote.
+The SDK's id for this token on this chain: `<chainFamily>:<chainId>:<tokenAddress>`.
 
 ***
 
@@ -44,19 +25,25 @@ The asset id, `network:address`. Pass it back as the asset of a quote.
 chain: string;
 ```
 
-The network's name, such as `base` or `ethereum`.
+The chain's short name, such as `base` or `solana`.
+
+***
+
+### chainFamily
+
+```ts
+chainFamily: ChainFamily;
+```
 
 ***
 
 ### chainId
 
 ```ts
-chainId: string | null;
+chainId: string;
 ```
 
-The network's EVM chain id as a decimal string (`"8453"` for Base), or `null` for a
-network of another address family. It is text because some chain ids do not fit a
-JavaScript number.
+The chain's id: a number for EVM chains (`8453`), a name for others (`mainnet`).
 
 ***
 
@@ -66,27 +53,25 @@ JavaScript number.
 decimals: number;
 ```
 
-The token's decimals (6 for USDC).
+***
+
+### estimatedSeconds
+
+```ts
+estimatedSeconds: number | null;
+```
+
+Roughly how long a deposit takes to land, in seconds. `null` when not known.
 
 ***
 
-### image
+### minimumUsd
 
 ```ts
-image: string | null;
+minimumUsd: DecimalString | null;
 ```
 
-The token's logo.
-
-***
-
-### isNative
-
-```ts
-isNative: boolean;
-```
-
-Whether the token is the network's own coin.
+The smallest deposit, in dollars, for a deposit asset. `null` for a withdraw asset.
 
 ***
 
@@ -107,3 +92,13 @@ symbol: string;
 ```
 
 The token's symbol, such as `USDC`.
+
+***
+
+### tokenAddress
+
+```ts
+tokenAddress: string;
+```
+
+The token's address on that chain. EVM addresses are in lower case.

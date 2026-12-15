@@ -1,6 +1,6 @@
-import { HttpResponse } from 'msw';
+import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
-import { decodeFunctionData, getAddress } from 'viem';
+import { type Address, decodeFunctionData, getAddress } from 'viem';
 import {
   afterAll,
   afterEach,
@@ -15,21 +15,17 @@ import { ERC20_ABI } from '../../src/account/abis';
 import { resetNonceTracking } from '../../src/account/internal';
 import { resetProcessState, setClientSeams } from '../../src/clients/internal';
 import type { SecureClient } from '../../src/clients/secure';
+import type { XoError } from '../../src/core/errors';
+import { fundsRig, INTENT } from '../helpers/fundsRig';
+import { currentUserFixture } from '../helpers/mockAccountData';
 import {
-  RequestAbortedError,
-  RequestRejectedError,
-  UserInputError,
-  type XoError,
-} from '../../src/core/errors';
-import { exceptionResponse } from '../helpers/mockBackend';
+  OWNER,
+  type RailChainStub,
+  railChain,
+  TX_HASH,
+} from '../helpers/railChain';
 import {
-  BASE_USDC,
-  type BridgeBackend,
-  DEPOSIT_ADDRESS,
-  RECIPIENT,
-} from '../helpers/mockBridge';
-import { type RailChainStub, railChain, TX_HASH } from '../helpers/railChain';
-import {
+  type ChainState,
   chainReads,
   defaultChainState,
   onlyCall,
@@ -37,22 +33,28 @@ import {
 } from '../helpers/secureRig';
 import { testEnvWithBridge } from '../helpers/testEnv';
 
-// Deposits into XO and withdrawals out of it, from a signed-in client. A quote is a read; a
-// deposit, a withdrawal and a verification are sent once. A withdrawal moves money once: it
-// claims the payment's funding and sends the USDC, each never repeated.
+// The deposit and withdrawal members of a signed-in client, end to end: the client's own
+// trading wallet, Privy id, balance and sponsor-sent USDC transfer, against a Unifold fake.
 
 const env = testEnvWithBridge;
-const BASE = '/api/bridge/halliday';
+const USDC = env.contracts.usdc;
+const BASE_USDC = 'evm:8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
+const RECIPIENT: Address = getAddress(
+  '0x00000000000000000000000000000000000000b0',
+);
+const PRIVY_ID = 'did:privy:cl0wner';
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());
 
 const clients: SecureClient[] = [];
 let chain: RailChainStub;
+let state: ChainState;
 
 beforeEach(() => {
   chain = railChain();
-  chainReads(chain, env, defaultChainState(env));
+  state = defaultChainState(env);
+  chainReads(chain, env, state);
   setClientSeams({ chain: chain.reader });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -66,15 +68,23 @@ afterEach(async () => {
   resetNonceTracking();
 });
 
-async function rig() {
+async function rig(o: { privyId?: string | null } = {}) {
   const r = await signedInClient(server, { env });
   clients.push(r.client);
-  return r;
+  const meReads: string[] = [];
+  server.use(
+    http.get(`${env.backendUrl}/api/users/me`, ({ request }) => {
+      meReads.push(request.url);
+      return HttpResponse.json({
+        ...currentUserFixture(),
+        walletPublicKey: OWNER,
+        ...(o.privyId === undefined ? {} : { privyId: o.privyId }),
+      });
+    }),
+  );
+  const unifold = fundsRig(server);
+  return { ...r, unifold, meReads };
 }
-
-/** The "METHOD /path" of every request the bridge fake saw, in order. */
-const bridgeCalls = (bridge: BridgeBackend): string[] =>
-  bridge.requests.map((request) => `${request.method} ${request.path}`);
 
 async function caught(run: () => unknown): Promise<XoError> {
   try {
@@ -85,276 +95,136 @@ async function caught(run: () => unknown): Promise<XoError> {
   throw new Error('expected the call to throw');
 }
 
-describe('listBridgeAssets', () => {
-  test('lists the assets of a direction, on one page', async () => {
-    const { client, bridge } = await rig();
-    const page = await client
-      .listBridgeAssets({ direction: 'deposit' })
-      .firstPage();
-    expect(bridge.requests[0]?.query.direction).toBe('deposit');
+const userIdsSent = (calls: Array<{ body: unknown }>): unknown[] =>
+  calls
+    .map((c) => c.body as { external_user_id?: unknown } | undefined)
+    .filter((b) => b?.external_user_id !== undefined)
+    .map((b) => b?.external_user_id);
+
+describe('the Unifold user', () => {
+  test("is the account's Privy id, read once per client", async () => {
+    const { client, unifold, meReads } = await rig({ privyId: PRIVY_ID });
+    await client.fetchDepositAddresses();
+    await client.listBridgeTransfers().firstPage();
+    const ids = userIdsSent(unifold.calls);
+    expect(ids.length).toBeGreaterThan(1);
+    expect(new Set(ids)).toEqual(new Set([PRIVY_ID]));
+    expect(meReads).toHaveLength(1);
+  });
+
+  test('is the trading wallet when the account has no Privy id', async () => {
+    const { client, unifold } = await rig({ privyId: null });
+    await client.fetchDepositAddresses();
+    expect(new Set(userIdsSent(unifold.calls))).toEqual(new Set([OWNER]));
+  });
+});
+
+describe('deposits', () => {
+  test('lists the deposit assets, without XO itself', async () => {
+    const { client } = await rig({ privyId: PRIVY_ID });
+    const page = await client.listDepositAssets().firstPage();
+    expect(page.items.length).toBeGreaterThan(0);
     expect(page.hasMore).toBe(false);
-    expect(page.items.map((asset) => asset.assetId)).toContain(BASE_USDC);
-  });
-
-  test('a direction that is neither is refused at once', async () => {
-    const { client, bridge } = await rig();
-    const error = await caught(() =>
-      client.listBridgeAssets({ direction: 'sideways' } as never),
+    expect(page.items.some((a) => a.chainId === String(env.chainId))).toBe(
+      false,
     );
-    expect(error.code).toBe('invalid_input');
-    expect(bridge.requests).toEqual([]);
-  });
-});
-
-describe('quoteDeposit and quoteWithdrawal', () => {
-  test('a deposit quote: the options, best first, without limits on the answer', async () => {
-    const { client, bridge } = await rig();
-    const quotes = await client.quoteDeposit({
-      assetId: BASE_USDC,
-      amount: '25',
-    });
-    expect(bridgeCalls(bridge)).toEqual([`POST ${BASE}/quotes`]);
-    expect(bridge.requests[0]?.body).toEqual({
-      direction: 'deposit',
-      asset: BASE_USDC,
-      amount: '25',
-    });
-    expect(quotes).toHaveLength(2);
-    expect(quotes[0]).toMatchObject({
-      input: { assetId: BASE_USDC, amount: '25' },
-    });
-    expect(quotes[0]).not.toHaveProperty('recipient');
-    expect(quotes).not.toHaveProperty('limits');
   });
 
-  test('a withdrawal quote carries the recipient it was asked for', async () => {
-    const { client } = await rig();
-    const quotes = await client.quoteWithdrawal({
-      assetId: BASE_USDC,
-      amount: '10',
-      recipient: RECIPIENT,
-    });
-    expect(quotes[0]?.recipient).toBe(RECIPIENT);
-  });
-
-  test('a quote is a read: a 503 is retried as a read is, with the options of the call', async () => {
-    const { client, bridge } = await rig();
-    let calls = 0;
-    bridge.override('quotes', ({ request }) => {
-      calls += 1;
-      return calls === 1
-        ? exceptionResponse(request.path, 503, {
-            error: 'halliday_unavailable',
-            message: 'The bridge is unavailable',
-          })
-        : HttpResponse.json({
-            data: {
-              quotes: [],
-              acceptBy: '2026-10-21T12:05:00.000Z',
-              limits: [],
-            },
-          });
-    });
-    await expect(
-      client.quoteDeposit({ assetId: BASE_USDC, amount: '25' }, { retries: 1 }),
-    ).resolves.toEqual([]);
-    expect(calls).toBe(2);
-  });
-
-  test("an amount out of range fails with amount_out_of_range, whose message names the bounds; a quote's error never says it may have landed", async () => {
-    const { client } = await rig();
-    const error = await caught(() =>
-      client.quoteDeposit({ assetId: BASE_USDC, amount: '1000000' }),
-    );
-    expect(error).toBeInstanceOf(RequestRejectedError);
-    expect(error.code).toBe('amount_out_of_range');
-    expect(error.message).toMatch(/1.*100000/);
-    expect(error.mayHaveLanded).toBe(false);
-  });
-});
-
-describe('createDeposit', () => {
-  test('confirms a deposit quote: the payment says where to send the funds', async () => {
-    const { client, bridge } = await rig();
-    const [quote] = await client.quoteDeposit({
-      assetId: BASE_USDC,
-      amount: '25',
-    });
-    if (quote === undefined) throw new Error('no quote');
-    const payment = await client.createDeposit({ quote });
-    expect(payment).toMatchObject({
-      paymentId: quote.paymentId,
-      direction: 'deposit',
-      status: 'AWAITING_FUNDS',
-      deposit: { address: DEPOSIT_ADDRESS, amount: '25' },
-    });
-    expect(bridgeCalls(bridge).filter((c) => c.startsWith('POST'))).toEqual([
-      `POST ${BASE}/quotes`,
-      `POST ${BASE}/payments`,
+  test("gives the trading wallet's deposit addresses, one per chain family", async () => {
+    const { client } = await rig({ privyId: PRIVY_ID });
+    const addresses = await client.fetchDepositAddresses();
+    expect(addresses.map((a) => a.chainFamily).sort()).toEqual([
+      'bitcoin',
+      'evm',
+      'solana',
     ]);
-  });
-
-  test('a withdrawal quote is not a deposit: refused, nothing confirmed', async () => {
-    const { client, bridge } = await rig();
-    const [quote] = await client.quoteWithdrawal({
-      assetId: BASE_USDC,
-      amount: '10',
-      recipient: RECIPIENT,
-    });
-    const before = bridge.requests.length;
-    const error = await caught(() => client.createDeposit({ quote } as never));
-    expect(error).toBeInstanceOf(UserInputError);
-    expect(bridge.requests.length).toBe(before);
   });
 });
 
 describe('withdraw', () => {
-  test('confirms, claims the funding once and sends the quoted USDC once, to the deposit address', async () => {
-    const { client, bridge, sponsor } = await rig();
-    const [quote] = await client.quoteWithdrawal({
-      assetId: BASE_USDC,
-      amount: '10',
+  test("sends the amount of XO's USDC once, from the trading wallet to the bridge's address", async () => {
+    const { client, sponsor } = await rig({ privyId: PRIVY_ID });
+    const { transfer, transaction } = await client.withdraw({
+      asset: BASE_USDC,
+      amount: '25',
       recipient: RECIPIENT,
     });
-    if (quote === undefined) throw new Error('no quote');
-    const { payment, transaction } = await client.withdraw({ quote });
-    expect(payment.paymentId).toBe(quote.paymentId);
-    expect(payment.fundingClaimedAt).not.toBeNull();
-    expect(transaction.transactionHash).toBe(TX_HASH);
-    await expect(transaction.wait()).resolves.toMatchObject({
-      status: 'success',
-    });
-    expect(
-      bridgeCalls(bridge).filter((c) => c.endsWith('/funding-claim')),
-    ).toHaveLength(1);
     expect(sponsor.bodies).toHaveLength(1);
-    expect(
-      decodeFunctionData({
-        abi: ERC20_ABI,
-        data: onlyCall(sponsor.bodies[0]).data,
-      }),
-    ).toEqual({
+    const call = onlyCall(sponsor.bodies[0]);
+    expect(call.to?.toLowerCase()).toBe(USDC.toLowerCase());
+    expect(decodeFunctionData({ abi: ERC20_ABI, data: call.data })).toEqual({
       functionName: 'transfer',
-      args: [getAddress(DEPOSIT_ADDRESS), 10_000_000n],
+      args: [getAddress(INTENT), 25_000_000n],
+    });
+    expect(transaction.transactionHash).toBe(TX_HASH);
+    expect(transfer).toMatchObject({
+      transferId: TX_HASH,
+      direction: 'withdraw',
+      status: 'PENDING',
     });
   });
 
-  test('a transfer whose answer is lost after the claim: mayHaveLanded with the hash and the payment id, never sent again', async () => {
-    const { client, sponsor } = await rig();
-    const [quote] = await client.quoteWithdrawal({
-      assetId: BASE_USDC,
-      amount: '10',
-      recipient: RECIPIENT,
-    });
-    if (quote === undefined) throw new Error('no quote');
-    chain.receipt = () => new Error('connection reset');
-    const error = await caught(() => client.withdraw({ quote }));
-    expect(error.mayHaveLanded).toBe(true);
-    expect(error).toMatchObject({
-      transactionHash: TX_HASH,
-      paymentId: quote.paymentId,
-    });
-    expect(sponsor.bodies).toHaveLength(1);
-  });
-
-  test('a deposit quote is not a withdrawal: refused, nothing confirmed, claimed or sent', async () => {
-    const { client, bridge, sponsor } = await rig();
-    const [quote] = await client.quoteDeposit({
-      assetId: BASE_USDC,
-      amount: '25',
-    });
-    const before = bridge.requests.length;
-    const error = await caught(() => client.withdraw({ quote } as never));
-    expect(error).toBeInstanceOf(UserInputError);
-    expect(error.mayHaveLanded).toBe(false);
-    expect(bridge.requests.length).toBe(before);
-    expect(sponsor.bodies).toEqual([]);
-  });
-});
-
-describe('reading payments', () => {
-  test('fetchBridgePayment reads one payment; listBridgePayments lists the confirmed ones', async () => {
-    const { client } = await rig();
-    const [quote] = await client.quoteDeposit({
-      assetId: BASE_USDC,
-      amount: '25',
-    });
-    if (quote === undefined) throw new Error('no quote');
-    await client.createDeposit({ quote });
-    const payment = await client.fetchBridgePayment({
-      paymentId: quote.paymentId,
-    });
-    expect(payment.status).toBe('AWAITING_FUNDS');
-    const page = await client
-      .listBridgePayments({ direction: 'deposit' })
-      .firstPage();
-    expect(page.items.map((p) => p.paymentId)).toContain(quote.paymentId);
-  });
-
-  test('verifyBridgePayment returns a payment that waits for no signature as it is, and signs nothing', async () => {
-    const { client, bridge } = await rig();
-    const [quote] = await client.quoteDeposit({
-      assetId: BASE_USDC,
-      amount: '25',
-    });
-    if (quote === undefined) throw new Error('no quote');
-    await client.createDeposit({ quote });
-    const verify = vi.fn(() => true);
-    const payment = await client.verifyBridgePayment({
-      paymentId: quote.paymentId,
-      verify,
-    });
-    expect(payment.status).toBe('AWAITING_FUNDS');
-    expect(verify).not.toHaveBeenCalled();
-    expect(
-      bridgeCalls(bridge).filter((c) => c.endsWith('/verification')),
-    ).toEqual([]);
-  });
-});
-
-describe('waitForBridgePayment', () => {
-  test('a signal that aborts ends the wait with RequestAbortedError, whose cause is the reason', async () => {
-    const { client } = await rig();
-    const [quote] = await client.quoteDeposit({
-      assetId: BASE_USDC,
-      amount: '25',
-    });
-    if (quote === undefined) throw new Error('no quote');
-    await client.createDeposit({ quote });
-    const controller = new AbortController();
-    const reason = new Error('the user left');
-    setTimeout(() => controller.abort(reason), 50);
+  test("refuses more than the trading wallet's USDC, and sends nothing", async () => {
+    const { client, sponsor } = await rig({ privyId: PRIVY_ID });
     const error = await caught(() =>
-      client.waitForBridgePayment(
-        { paymentId: quote.paymentId },
-        { signal: controller.signal },
-      ),
+      client.withdraw({
+        asset: BASE_USDC,
+        amount: '1000.01',
+        recipient: RECIPIENT,
+      }),
     );
-    expect(error).toBeInstanceOf(RequestAbortedError);
-    expect(error.cause).toBe(reason);
+    expect(error.code).toBe('insufficient_balance');
+    expect(error.mayHaveLanded).toBe(false);
+    expect(sponsor.bodies).toHaveLength(0);
+  });
+
+  test("an account with two-factor withdrawals gets mfa_not_supported from the sponsor's refusal", async () => {
+    const { client, sponsor } = await rig({ privyId: PRIVY_ID });
+    sponsor.reply = () =>
+      HttpResponse.json(
+        { error: { code: 'mfa_required', message: 'mfa code required' } },
+        { status: 403 },
+      );
+    const error = await caught(() =>
+      client.withdraw({ asset: BASE_USDC, amount: '5', recipient: RECIPIENT }),
+    );
+    expect(error.code).toBe('mfa_not_supported');
     expect(error.mayHaveLanded).toBe(false);
   });
 
-  test('a signal that is already aborted: RequestAbortedError before any request', async () => {
-    const { client, bridge } = await rig();
-    const controller = new AbortController();
-    controller.abort();
+  test('a closed client withdraws nothing', async () => {
+    const { client, sponsor, unifold } = await rig({ privyId: PRIVY_ID });
+    await client.close();
     const error = await caught(() =>
-      client.waitForBridgePayment(
-        { paymentId: 'pay_1' },
-        { signal: controller.signal },
-      ),
+      client.withdraw({ asset: BASE_USDC, amount: '5', recipient: RECIPIENT }),
     );
-    expect(error).toBeInstanceOf(RequestAbortedError);
-    expect(bridge.requests).toEqual([]);
+    expect(error.code).toBe('client_closed');
+    expect(sponsor.bodies).toHaveLength(0);
+    expect(unifold.calls).toHaveLength(0);
+  });
+});
+
+describe('listBridgeHistory', () => {
+  test("pages through XO's records of the account's finished transfers", async () => {
+    const { client } = await rig({ privyId: PRIVY_ID });
+    const items = [];
+    for await (const page of client.listBridgeHistory()) {
+      items.push(...page.items);
+    }
+    expect(items).toHaveLength(3);
+    expect(items.map((i) => i.direction)).toEqual([
+      'deposit',
+      'withdraw',
+      'deposit',
+    ]);
+    expect(items[0]).toMatchObject({ status: 'SUCCESS', amountUsd: '10.00' });
   });
 
-  test('a timeout that is not a number of milliseconds is refused at once', async () => {
-    const { client, bridge } = await rig();
+  test('refuses an unknown filter before any request', async () => {
+    const { client } = await rig({ privyId: PRIVY_ID });
     const error = await caught(() =>
-      client.waitForBridgePayment({ paymentId: 'pay_1' }, { timeout: 0 }),
+      client.listBridgeHistory({ since: '2026-01-01' } as never),
     );
-    expect(error.code).toBe('invalid_request_options');
-    expect(bridge.requests).toEqual([]);
+    expect(error.code).toBe('invalid_input');
   });
 });

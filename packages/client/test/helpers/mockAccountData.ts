@@ -284,6 +284,22 @@ const ACTIVITY_KEYS = [
   'cpMax',
 ];
 const CLAIMABLE_KEYS = ['marketScope', 'page', 'take', 'sortBy', 'sortOrder'];
+const BRIDGE_ACTIVITY_KEYS = ['dateFrom', 'dateTo', 'page', 'take'];
+const BRIDGE_ACTIVITY_COUNT = 3;
+
+/** A row of `/users/me/bridge-activities`: a finished deposit or withdrawal. */
+export function bridgeActivityFixture(n: number): Record<string, unknown> {
+  return {
+    activityType: n % 2 === 1 ? 'deposit' : 'withdrawal',
+    status: 'SUCCESS',
+    amountUsd: `${n * 10}.00`,
+    transactionHash: `0x${n.toString(16).padStart(64, '0')}`,
+    originChainId: 8453,
+    onchainTransactionHash: null,
+    date: TS,
+    cpEarned: null,
+  };
+}
 const MARKET_STATUSES = [
   'PENDING',
   'ACTIVE',
@@ -765,6 +781,24 @@ export function installAccountData(
         const role = (request.query.role ?? 'user') as 'user' | 'creator';
         const rows = Array.from({ length: CLAIMABLE_COUNT }, (_, n) =>
           redeemableFixture(n + 1, role),
+        );
+        return pageOf(rows, request.query, 10);
+      }),
+    ),
+
+    http.get(
+      `${BASE}/users/me/bridge-activities`,
+      shared(({ request }) => {
+        const problem = withProblems(
+          request.path,
+          request.query,
+          BRIDGE_ACTIVITY_KEYS,
+          { takeMax: 100 },
+          {},
+        );
+        if (problem) return problem;
+        const rows = Array.from({ length: BRIDGE_ACTIVITY_COUNT }, (_, n) =>
+          bridgeActivityFixture(n + 1),
         );
         return pageOf(rows, request.query, 10);
       }),

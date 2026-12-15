@@ -1,0 +1,419 @@
+import { HttpResponse, http } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { FundsClient } from '../../src/bridge/funds';
+import type { Transport, TransportRequest } from '../../src/core/transport';
+import { fundsRig, INTENT, SENT_TX, TRADER } from '../helpers/fundsRig';
+import { executionFixture, withdrawalFixture } from '../helpers/mockUnifold';
+import { TEST_UNIFOLD_URL, testEnvWithBridge } from '../helpers/testEnv';
+
+// The checks the whole-branch review asked for: what a client moving real money relies on.
+
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+const BASE = `${TEST_UNIFOLD_URL}/v1/public`;
+const BASE_USDC = 'evm:8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
+const SOL_USDC = 'solana:mainnet:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const RECIPIENT = '0x4444444444444444444444444444444444444444';
+const SOL_RECIPIENT = 'BrFfNDPcwqLTGoECokFRbK8TRL2Au3Gn3m52Nf7vQgjD';
+
+const intentCreated = (calls: Array<{ path: string; body: unknown }>) =>
+  calls.some(
+    (c) =>
+      c.path.endsWith('/deposit_addresses') &&
+      (c.body as { action_type?: string }).action_type === 'withdraw',
+  );
+
+describe("the bridge's reads that are POSTs", () => {
+  test('are retried as reads', async () => {
+    const requests: TransportRequest[] = [];
+    const transport = {
+      async request(o: TransportRequest): Promise<unknown> {
+        requests.push(o);
+        if (o.path.endsWith('/direct_executions/query')) {
+          return { data: [], total_count: 0, has_more: false };
+        }
+        if (o.path.endsWith('/transfers/withdrawals')) {
+          return { data: [], user_id: 'user_1' };
+        }
+        throw new Error('stop');
+      },
+    } as unknown as Transport;
+    const funds = new FundsClient({
+      env: testEnvWithBridge,
+      transport,
+      strict: false,
+      trader: async () => TRADER,
+      externalUserId: async () => 'u',
+      usdcBalance: async () => 0n,
+      sendUsdc: async () => {
+        throw new Error('not needed');
+      },
+      readSend: async () => undefined,
+      blockOf: async () => undefined,
+      sendsTo: async () => [],
+    });
+    await funds.listTransfers();
+    const reads = requests.filter((r) => r.method === 'POST');
+    expect(reads.length).toBeGreaterThan(1);
+    for (const r of reads) expect(r.retry, r.path).toBe('read');
+  });
+});
+
+describe('withdraw refuses before any intent', () => {
+  test('an EVM address for a non-EVM asset', async () => {
+    const { funds, sends, calls } = fundsRig(server);
+    const error = await funds
+      .withdraw({ asset: SOL_USDC, amount: '5', recipient: RECIPIENT })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: 'invalid_input',
+      mayHaveLanded: false,
+    });
+    expect(sends).toEqual([]);
+    expect(intentCreated(calls)).toBe(false);
+  });
+
+  test("when the bridge does not list XO's USDC as a withdrawal source", async () => {
+    const { funds, sends, calls } = fundsRig(server);
+    server.use(
+      http.get(`${BASE}/tokens/supported_deposit_tokens`, () =>
+        HttpResponse.json({ data: [] }),
+      ),
+    );
+    const error = await funds
+      .withdraw({ asset: BASE_USDC, amount: '5', recipient: RECIPIENT })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: 'bridge_not_available',
+      mayHaveLanded: false,
+    });
+    expect(sends).toEqual([]);
+    expect(intentCreated(calls)).toBe(false);
+  });
+});
+
+describe("the withdrawal address's echo", () => {
+  const solanaIntent = (recipient: string) => [
+    {
+      id: 'w',
+      chain_type: 'ethereum',
+      address: INTENT,
+      destination_chain_type: 'solana',
+      destination_chain_id: 'mainnet',
+      destination_token_address: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      recipient_address: recipient,
+      action_type: 'withdraw',
+    },
+  ];
+
+  test('a Solana recipient echoed in another case is another address: refused', async () => {
+    const { funds, sends } = fundsRig(server, {
+      withdrawWallets: solanaIntent(SOL_RECIPIENT.toLowerCase()),
+    });
+    await expect(
+      funds.withdraw({
+        asset: SOL_USDC,
+        amount: '5',
+        recipient: SOL_RECIPIENT,
+      }),
+    ).rejects.toMatchObject({
+      code: 'unexpected_response',
+      mayHaveLanded: false,
+    });
+    expect(sends).toEqual([]);
+  });
+
+  test('a Solana recipient echoed exactly goes through', async () => {
+    const { funds, sends } = fundsRig(server, {
+      withdrawWallets: solanaIntent(SOL_RECIPIENT),
+    });
+    await funds.withdraw({
+      asset: SOL_USDC,
+      amount: '5',
+      recipient: SOL_RECIPIENT,
+    });
+    expect(sends).toHaveLength(1);
+  });
+
+  test('an intent for another chain type, or not a withdrawal, is refused', async () => {
+    for (const wrong of [
+      { destination_chain_type: 'ethereum' },
+      { action_type: 'deposit' },
+    ]) {
+      const [intent] = solanaIntent(SOL_RECIPIENT);
+      const { funds, sends } = fundsRig(server, {
+        withdrawWallets: [{ ...intent, ...wrong }],
+      });
+      await expect(
+        funds.withdraw({
+          asset: SOL_USDC,
+          amount: '5',
+          recipient: SOL_RECIPIENT,
+        }),
+        JSON.stringify(wrong),
+      ).rejects.toMatchObject({ code: 'unexpected_response' });
+      expect(sends).toEqual([]);
+    }
+  });
+});
+
+describe('deposit addresses', () => {
+  test('one that lands on another chain or token is refused', async () => {
+    for (const wrong of [
+      { destination_chain_id: '8453' },
+      {
+        destination_token_address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
+      },
+    ]) {
+      const { funds } = fundsRig(server);
+      server.use(
+        http.post(`${BASE}/deposit_addresses`, () =>
+          HttpResponse.json({
+            data: [
+              {
+                id: 'w',
+                chain_type: 'ethereum',
+                address: '0x9999999999999999999999999999999999999999',
+                destination_chain_type: 'ethereum',
+                destination_chain_id: String(testEnvWithBridge.chainId),
+                destination_token_address:
+                  testEnvWithBridge.contracts.usdc.toLowerCase(),
+                recipient_address: TRADER.toLowerCase(),
+                ...wrong,
+              },
+            ],
+          }),
+        ),
+      );
+      await expect(
+        funds.fetchDepositAddresses(),
+        JSON.stringify(wrong),
+      ).rejects.toMatchObject({ code: 'unexpected_response' });
+    }
+  });
+});
+
+describe('a withdrawal looked up by its XO transaction', () => {
+  test("is found among the bridge's withdraw executions too", async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push({
+      ...executionFixture({ status: 'succeeded' }),
+      transaction_hash: SENT_TX,
+      source_chain_id: String(testEnvWithBridge.chainId),
+      destination_chain_id: '8453',
+    });
+    const transfer = await funds.fetchTransfer({ transferId: SENT_TX });
+    expect(transfer).toMatchObject({
+      transferId: SENT_TX,
+      direction: 'withdraw',
+      status: 'COMPLETE',
+    });
+  });
+});
+
+// Live, 2026-12-16: Unifold records only its own sweep out of the withdraw address, never the
+// XO transfer that funded it, and it reuses that address for every withdrawal to the same
+// recipient and token. The SDK reads its own transfer on XO (address, amount, block time) and
+// takes the earliest execution on that address, of that amount, created after it.
+describe('a withdrawal the bridge records only by its own sweep', () => {
+  const SWEEP = `0x${'5e'.repeat(32)}`;
+  const BASE_TX = `0x${'ba'.repeat(32)}`;
+  const sweep = (o: {
+    id?: string;
+    createdAt?: string;
+    amount?: string;
+    status?: string;
+    hashes?: string[] | null;
+    sweepTx?: string;
+  }) => ({
+    ...executionFixture({ status: o.status ?? 'succeeded' }),
+    id: o.id ?? 'exec_w',
+    transaction_hash: o.sweepTx ?? SWEEP,
+    deposit_wallet_id: 'wallet_w',
+    // Withdraw executions carry it live; deposit executions do not.
+    action_type: 'withdraw',
+    deposit_wallet: {
+      chain_type: 'ethereum',
+      address_type: 'default',
+      address: INTENT,
+    },
+    source_chain_id: String(testEnvWithBridge.chainId),
+    destination_chain_id: '8453',
+    source_amount_base_unit: o.amount ?? '3000000',
+    created_at: o.createdAt ?? '2026-12-16T00:00:20.000Z',
+    destination_transaction_hashes:
+      o.hashes === undefined ? [BASE_TX] : o.hashes,
+  });
+
+  test('is found by its withdraw address, amount and time', async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(sweep({}));
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      direction: 'withdraw',
+      status: 'COMPLETE',
+      source: { transactionHash: SENT_TX },
+      destination: { transactionHash: BASE_TX },
+    });
+    expect(
+      await funds.waitForTransfer(
+        { transferId: SENT_TX },
+        { timeoutMs: 1_000 },
+      ),
+    ).toMatchObject({ status: 'COMPLETE' });
+  });
+
+  test('one swept before the send, or of another amount, is not it', async () => {
+    const { funds, state } = fundsRig(server);
+    const OLD = `0x${'01'.repeat(32)}`;
+    state.blocks[OLD] = 95n;
+    state.withdrawExecutions.push(
+      sweep({ id: 'old', sweepTx: OLD, createdAt: '2026-12-16T00:00:30.000Z' }),
+      sweep({ id: 'other', amount: '5000000' }),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      status: 'PENDING',
+    });
+  });
+
+  test('of two swept after the send, the one mined first', async () => {
+    const { funds, state } = fundsRig(server);
+    const LATER = `0x${'0b'.repeat(32)}`;
+    state.blocks[LATER] = 120n;
+    state.withdrawExecutions.push(
+      sweep({
+        id: 'later',
+        sweepTx: LATER,
+        createdAt: '2026-12-16T00:05:00.000Z',
+        status: 'pending',
+        hashes: [],
+      }),
+      sweep({ id: 'first', createdAt: '2026-12-16T00:00:20.000Z' }),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'COMPLETE',
+    });
+  });
+
+  test("the bridge's withdrawal row of that sweep wins over the execution", async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(sweep({ status: 'pending', hashes: [] }));
+    state.withdrawals.push(
+      withdrawalFixture({ sourceTx: SWEEP, status: 'succeeded' }),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      status: 'COMPLETE',
+      amountUsd: '25.00',
+    });
+  });
+
+  test('in flight, with no delivery hashes yet (null), it reads PENDING', async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(sweep({ status: 'pending', hashes: null }));
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'PENDING',
+      destination: { transactionHash: null },
+    });
+  });
+
+  test('a swap in flight (no destination amounts yet, null) reads PENDING', async () => {
+    // Live 2026-12-16, a withdrawal to native ETH on Base, before the swap settled.
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push({
+      ...sweep({ status: 'pending', hashes: [] }),
+      destination_token_address: 'native',
+      destination_amount_base_unit: null,
+      destination_amount_usd: null,
+    });
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'PENDING',
+      receivedAmount: null,
+    });
+  });
+
+  test('old executions on the address are never read on chain: only those inside the window', async () => {
+    // A client that withdraws the same amount to the same recipient every day must not read a
+    // year of sweeps on every poll.
+    const { funds, state } = fundsRig(server);
+    const OLD = `0x${'0d'.repeat(32)}`;
+    state.withdrawExecutions.push(
+      sweep({
+        id: 'last-week',
+        sweepTx: OLD,
+        createdAt: '2026-12-09T00:00:00.000Z',
+      }),
+      sweep({}),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'COMPLETE',
+    });
+    expect(state.blockReads).not.toContain(OLD);
+  });
+
+  // Review of PR #22: two withdrawals of the same amount to the same recipient, close together.
+  describe('two sends of the same amount to the same withdraw address', () => {
+    const FIRST_SWEEP = `0x${'f1'.repeat(32)}`;
+    const SECOND_SWEEP = `0x${'f2'.repeat(32)}`;
+    const twoSends = (firstSweptAt: bigint) => {
+      const rig = fundsRig(server);
+      // An earlier send of 3 USDC to the same address, in block 90; SENT_TX is in block 100.
+      rig.state.sendsTo.push({
+        blockNumber: 90n,
+        logIndex: 0,
+        amount: 3_000_000n,
+      });
+      rig.state.blocks[FIRST_SWEEP] = firstSweptAt;
+      rig.state.blocks[SECOND_SWEEP] = 110n;
+      rig.state.withdrawExecutions.push(
+        sweep({ id: 'first', sweepTx: FIRST_SWEEP }),
+        sweep({
+          id: 'second',
+          sweepTx: SECOND_SWEEP,
+          status: 'pending',
+          hashes: [],
+          createdAt: '2026-12-16T00:00:40.000Z',
+        }),
+      );
+      return rig;
+    };
+
+    test("the later send never takes the earlier one's sweep, swept after it", async () => {
+      const { funds } = twoSends(102n);
+      expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+        transferId: SENT_TX,
+        status: 'PENDING',
+      });
+    });
+
+    test('nor when the earlier one was swept before it', async () => {
+      const { funds } = twoSends(95n);
+      expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+        status: 'PENDING',
+      });
+    });
+  });
+
+  test('a reverted send reads FAILED, not PENDING', async () => {
+    const { funds } = fundsRig(server, { sent: 'reverted' });
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      direction: 'withdraw',
+      status: 'FAILED',
+      failureReason: expect.stringContaining('reverted'),
+    });
+  });
+
+  test('a send not mined yet reads PENDING', async () => {
+    const { funds, state } = fundsRig(server, { sent: null });
+    state.withdrawExecutions.push(sweep({}));
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'PENDING',
+    });
+  });
+});

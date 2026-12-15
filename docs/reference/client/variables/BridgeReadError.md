@@ -10,8 +10,7 @@ BridgeReadError: ErrorGuard<
   | TransportError
   | TimeoutError
   | RequestAbortedError
-  | UnexpectedResponseError
-| SigningError>;
+| UnexpectedResponseError>;
 ```
 
 The guard of BridgeReadError.

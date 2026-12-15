@@ -1,7 +1,7 @@
 import { generatePrivateKey } from 'viem/accounts';
 import { describe, expect, test } from 'vitest';
 import { Session } from '../../src/auth/session';
-import { BridgeClient } from '../../src/bridge/client';
+import { FundsClient } from '../../src/bridge/funds';
 import { Clock } from '../../src/core/clock';
 import { RequestRejectedError } from '../../src/core/errors';
 import type { CallOptions } from '../../src/core/requestOptions';
@@ -267,27 +267,29 @@ describe('the orderbook client', () => {
   });
 });
 
-describe('the bridge client', () => {
+describe('the funds client', () => {
   const r = recorder();
-  const bridge = new BridgeClient({
+  const funds = new FundsClient({
     env: testEnvWithBridge,
     transport: r.transport,
-    session: {
-      hasSigner: () => false,
-      hasBackendCredential: () => true,
-      toJSON: () => ({ closed: false }),
-    } as unknown as Session,
-    identity: async () => {
+    strict: false,
+    trader: async () => ADDRESS as `0x${string}`,
+    externalUserId: async () => 'did:privy:test',
+    usdcBalance: async () => 0n,
+    sendUsdc: async () => {
       throw new Error('not needed');
     },
-    chain: { readContract: async () => 0n } as never,
-    account: { transferUsdc: async () => undefined } as never,
+    readSend: async () => undefined,
+    blockOf: async () => undefined,
+    sendsTo: async () => [],
   });
 
   test.each([
-    ['assets', () => bridge.assets('deposit', CALL)],
-    ['get', () => bridge.get('payment_1', CALL)],
-    ['history', () => bridge.history({}, CALL)],
+    ['depositAssets', () => funds.listDepositAssets(CALL)],
+    ['depositAddresses', () => funds.fetchDepositAddresses(CALL)],
+    ['withdrawAssets', () => funds.listWithdrawAssets(CALL)],
+    ['transfers', () => funds.listTransfers({}, CALL)],
+    ['transfer', () => funds.fetchTransfer({ transferId: HASH }, CALL)],
   ] as [string, () => unknown][])(
     '%s passes its call to the transport',
     async (name, read) => {

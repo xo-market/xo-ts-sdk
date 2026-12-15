@@ -80,6 +80,7 @@ export const routes = {
   // Account. Listing needs account:read.
   'account.me': get('/api/users/me', 'shared'),
   'account.apiKeys': get('/api/auth/api-keys', 'shared'),
+  'account.bridgeActivities': get('/api/users/me/bridge-activities', 'shared'),
   // Public profiles
   'profiles.get': get('/api/profiles/:username'),
   'profiles.stats': get('/api/profiles/:username/stats'),

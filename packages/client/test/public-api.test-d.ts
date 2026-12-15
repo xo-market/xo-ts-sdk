@@ -1,5 +1,6 @@
 import type { Address } from 'viem';
 import { describe, expectTypeOf, test } from 'vitest';
+import type { BridgeWithdrawal } from '../src/actions/bridge';
 import {
   CloseSubscriptionsError,
   type EventOf,
@@ -45,13 +46,13 @@ import type {
   TransactionHandle,
   UserPnl,
 } from '../src/models/account';
-import type {
-  BridgePayment,
-  BridgeWithdrawal,
-  DepositQuote,
-  WithdrawalQuote,
-} from '../src/models/bridge';
 import { OrderSide, OrderType } from '../src/models/enums';
+import type {
+  BridgeAsset,
+  BridgeHistoryItem,
+  BridgeTransfer,
+  DepositAddress,
+} from '../src/models/funds';
 import type {
   LastTradePrice,
   MarketCapacity,
@@ -542,15 +543,14 @@ describe('SecureClient', () => {
       | 'redeemPositions'
       | 'redeemAllPositions'
       | 'transferErc20'
-      | 'listBridgeAssets'
-      | 'quoteDeposit'
-      | 'quoteWithdrawal'
-      | 'createDeposit'
+      | 'listDepositAssets'
+      | 'fetchDepositAddresses'
+      | 'listWithdrawAssets'
       | 'withdraw'
-      | 'verifyBridgePayment'
-      | 'fetchBridgePayment'
-      | 'waitForBridgePayment'
-      | 'listBridgePayments'
+      | 'listBridgeTransfers'
+      | 'fetchBridgeTransfer'
+      | 'waitForBridgeTransfer'
+      | 'listBridgeHistory'
       | 'listRewardsLeaderboard'
       | 'fetchRewardsLeaderboardStanding'
       | 'fetchUserRewards'
@@ -675,32 +675,29 @@ describe('SecureClient', () => {
     expectTypeOf<SecureClient['transferErc20']>().toEqualTypeOf<
       BoundAction<Actions['transferErc20']>
     >();
-    expectTypeOf<SecureClient['listBridgeAssets']>().toEqualTypeOf<
-      BoundAction<Actions['listBridgeAssets']>
+    expectTypeOf<SecureClient['listDepositAssets']>().toEqualTypeOf<
+      BoundAction<Actions['listDepositAssets']>
     >();
-    expectTypeOf<SecureClient['quoteDeposit']>().toEqualTypeOf<
-      BoundAction<Actions['quoteDeposit']>
+    expectTypeOf<SecureClient['fetchDepositAddresses']>().toEqualTypeOf<
+      BoundAction<Actions['fetchDepositAddresses']>
     >();
-    expectTypeOf<SecureClient['quoteWithdrawal']>().toEqualTypeOf<
-      BoundAction<Actions['quoteWithdrawal']>
-    >();
-    expectTypeOf<SecureClient['createDeposit']>().toEqualTypeOf<
-      BoundAction<Actions['createDeposit']>
+    expectTypeOf<SecureClient['listWithdrawAssets']>().toEqualTypeOf<
+      BoundAction<Actions['listWithdrawAssets']>
     >();
     expectTypeOf<SecureClient['withdraw']>().toEqualTypeOf<
       BoundAction<Actions['withdraw']>
     >();
-    expectTypeOf<SecureClient['verifyBridgePayment']>().toEqualTypeOf<
-      BoundAction<Actions['verifyBridgePayment']>
+    expectTypeOf<SecureClient['listBridgeTransfers']>().toEqualTypeOf<
+      BoundAction<Actions['listBridgeTransfers']>
     >();
-    expectTypeOf<SecureClient['fetchBridgePayment']>().toEqualTypeOf<
-      BoundAction<Actions['fetchBridgePayment']>
+    expectTypeOf<SecureClient['fetchBridgeTransfer']>().toEqualTypeOf<
+      BoundAction<Actions['fetchBridgeTransfer']>
     >();
-    expectTypeOf<SecureClient['waitForBridgePayment']>().toEqualTypeOf<
-      BoundAction<Actions['waitForBridgePayment']>
+    expectTypeOf<SecureClient['waitForBridgeTransfer']>().toEqualTypeOf<
+      BoundAction<Actions['waitForBridgeTransfer']>
     >();
-    expectTypeOf<SecureClient['listBridgePayments']>().toEqualTypeOf<
-      BoundAction<Actions['listBridgePayments']>
+    expectTypeOf<SecureClient['listBridgeHistory']>().toEqualTypeOf<
+      BoundAction<Actions['listBridgeHistory']>
     >();
     expectTypeOf<SecureClient['listRewardsLeaderboard']>().toEqualTypeOf<
       BoundAction<Actions['listRewardsLeaderboard']>
@@ -764,21 +761,27 @@ describe('SecureClient', () => {
     expectTypeOf<
       SecureClient['redeemAllPositions']
     >().returns.resolves.toEqualTypeOf<RedemptionResult[]>();
-    expectTypeOf<SecureClient['quoteDeposit']>().returns.resolves.toEqualTypeOf<
-      DepositQuote[]
+    expectTypeOf<SecureClient['listDepositAssets']>().returns.toEqualTypeOf<
+      Paginated<BridgeAsset>
     >();
+    expectTypeOf<
+      SecureClient['fetchDepositAddresses']
+    >().returns.resolves.toEqualTypeOf<DepositAddress[]>();
     expectTypeOf<
       SecureClient['withdraw']
     >().returns.resolves.toEqualTypeOf<BridgeWithdrawal>();
     expectTypeOf<
-      SecureClient['waitForBridgePayment']
-    >().returns.resolves.toEqualTypeOf<BridgePayment>();
-    expectTypeOf<SecureClient['listBridgePayments']>().returns.toEqualTypeOf<
-      Paginated<BridgePayment>
+      SecureClient['waitForBridgeTransfer']
+    >().returns.resolves.toEqualTypeOf<BridgeTransfer>();
+    expectTypeOf<SecureClient['listBridgeTransfers']>().returns.toEqualTypeOf<
+      Paginated<BridgeTransfer>
+    >();
+    expectTypeOf<SecureClient['listBridgeHistory']>().returns.toEqualTypeOf<
+      Paginated<BridgeHistoryItem>
     >();
   });
 
-  test('an on-chain send, a deposit, a withdrawal and a revoke take no options; a quote and a wait do', () => {
+  test('an on-chain send, a withdrawal and a revoke take no options; a read and a wait do', () => {
     const client = {} as SecureClient;
     // @ts-expect-error a send is never retried, so it takes no options
     void client.setupTradingApprovals(undefined, { retries: 1 });
@@ -788,24 +791,24 @@ describe('SecureClient', () => {
     void client.mergePositions({ conditionId: '0x01' }, { timeout: 1_000 });
     // @ts-expect-error nor a redeem of every market
     void client.redeemAllPositions({ retries: 0 });
-    // @ts-expect-error nor a withdrawal
-    void client.withdraw({ quote: {} as WithdrawalQuote }, { retries: 1 });
+    void client.withdraw(
+      { asset: 'evm:8453:0x01', amount: '1', recipient: '0x01' },
+      // @ts-expect-error nor a withdrawal
+      { retries: 1 },
+    );
     expectTypeOf<
       Parameters<SecureClient['setupTradingApprovals']>
     >().toEqualTypeOf<[]>();
     expectTypeOf<
       Parameters<SecureClient['redeemAllPositions']>
     >().toEqualTypeOf<[]>();
-    void client.quoteDeposit(
-      { assetId: 'base:0x01', amount: '1' },
-      { retries: 1 },
-    );
-    void client.waitForBridgePayment(
-      { paymentId: 'pay_1' },
+    void client.fetchBridgeTransfer({ transferId: '0x01' }, { retries: 1 });
+    void client.waitForBridgeTransfer(
+      { transferId: '0x01' },
       { signal: {} as AbortSignal, timeout: 60_000 },
     );
-    // @ts-expect-error a wait is not retried: it reads again until the payment is final
-    void client.waitForBridgePayment({ paymentId: 'pay_1' }, { retries: 1 });
+    // @ts-expect-error a wait is not retried: it reads again until the transfer is final
+    void client.waitForBridgeTransfer({ transferId: '0x01' }, { retries: 1 });
   });
 
   test('what the trading members return', () => {

@@ -4,4 +4,4 @@
 type WithdrawError = BridgeSendError;
 ```
 
-The error union of [SecureClient.withdraw](../interfaces/SecureClient.md#withdraw): see [BridgeSendError](../variables/BridgeSendError.md).
+The errors of [SecureClient.withdraw](../interfaces/SecureClient.md#withdraw).

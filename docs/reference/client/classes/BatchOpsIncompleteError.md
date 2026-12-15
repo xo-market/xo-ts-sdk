@@ -104,24 +104,6 @@ readonly orderHashes: OrderHash[];
 
 ***
 
-### paymentId?
-
-```ts
-readonly paymentId?: string;
-```
-
-The id of the bridge payment the failed operation was about, for
-`fetchBridgePayment({ paymentId })` and `waitForBridgePayment({ paymentId })`. Set on the
-errors of reading a payment and on every error raised after a quote was confirmed;
-`undefined` otherwise. When `mayHaveLanded` is true, read the payment by this id before
-doing anything else, and never confirm the quote again.
-
-#### Inherited from
-
-[`XoError`](XoError.md).[`paymentId`](XoError.md#paymentid)
-
-***
-
 ### requestId?
 
 ```ts

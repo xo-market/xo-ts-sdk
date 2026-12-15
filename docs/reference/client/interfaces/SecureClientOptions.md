@@ -166,6 +166,17 @@ Whether a response field the SDK does not know is an error (for contract tests).
 
 ***
 
+### unifoldPublishableKey?
+
+```ts
+unifoldPublishableKey?: string;
+```
+
+Your own Unifold publishable key (`pk_…`) for deposits and withdrawals, in place of XO's.
+A secret key (`sk_…`) is refused.
+
+***
+
 ### wallet?
 
 ```ts

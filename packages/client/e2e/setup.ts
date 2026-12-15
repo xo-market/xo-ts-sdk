@@ -271,7 +271,7 @@ class LiveTransport extends Transport {
 /** One finished HTTP exchange, without any header, query or body, so nothing secret. */
 export interface HttpCall {
   method: string;
-  service: 'backend' | 'orderbook' | 'sponsor' | 'other';
+  service: 'backend' | 'orderbook' | 'sponsor' | 'unifold' | 'other';
   /** The path only, without the query. */
   path: string;
   status: number;
@@ -282,6 +282,8 @@ const ORIGINS = {
   orderbook: new URL(env.orderbookUrl).origin,
   sponsor:
     env.sponsorUrl === undefined ? undefined : new URL(env.sponsorUrl).origin,
+  unifold:
+    env.unifold === undefined ? undefined : new URL(env.unifold.apiUrl).origin,
 };
 
 /** The JSON-RPC endpoint: a POST there is read by its JSON-RPC method, not refused outright. */
@@ -296,6 +298,9 @@ function serviceOf(url: URL): HttpCall['service'] {
   }
   if (url.origin === ORIGINS.sponsor) {
     return 'sponsor';
+  }
+  if (url.origin === ORIGINS.unifold) {
+    return 'unifold';
   }
   return 'other';
 }
@@ -348,6 +353,41 @@ export const WRITE_ALLOWLIST: readonly AllowedWrite[] = Object.freeze([
   { service: 'orderbook', method: 'POST', path: '/auth/api-key' },
   { service: 'sponsor', method: 'POST', path: '/v1/sponsor/sign' },
 ]);
+
+/**
+ * The bridge's (Unifold's) POSTs that only read: the executions and withdrawals of the account,
+ * and the check of an address. See {@link UNIFOLD_DEPOSIT_ADDRESSES} for the one more it may
+ * send.
+ */
+export const UNIFOLD_POST_READS: readonly string[] = Object.freeze([
+  '/v1/public/direct_executions/query',
+  '/v1/public/transfers/withdrawals',
+  '/v1/public/addresses/verify',
+]);
+
+/**
+ * The bridge's deposit addresses route: with no `action_type`, or `deposit`, it answers the
+ * account's own deposit addresses, the same ones every time. With `withdraw` it creates the
+ * address a withdrawal sends to, which the live suite never does.
+ */
+const UNIFOLD_DEPOSIT_ADDRESSES = '/v1/public/deposit_addresses';
+
+/** Whether a deposit addresses request asks for the account's deposit addresses only. */
+function asksDepositAddresses(body: unknown): boolean {
+  if (typeof body !== 'string') {
+    return false;
+  }
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (typeof parsed !== 'object' || parsed === null) {
+      return false;
+    }
+    const action = (parsed as { action_type?: unknown }).action_type;
+    return action === undefined || action === 'deposit';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The order book's batch reads: a POST that carries a list of tokens and answers books, prices
@@ -503,6 +543,15 @@ export function assertReadOnly(
     method === 'POST' &&
     service === 'orderbook' &&
     POST_READS.includes(url.pathname)
+  ) {
+    return;
+  }
+  if (
+    method === 'POST' &&
+    service === 'unifold' &&
+    (UNIFOLD_POST_READS.includes(url.pathname) ||
+      (url.pathname === UNIFOLD_DEPOSIT_ADDRESSES &&
+        asksDepositAddresses(init?.body)))
   ) {
     return;
   }

@@ -100,6 +100,8 @@ describe('toEvent', () => {
       'icon',
       'id',
       'image',
+      'isLive',
+      'liveSource',
       'markets',
       'metadata',
       'metrics',

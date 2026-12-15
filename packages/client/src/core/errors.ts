@@ -49,14 +49,6 @@ export class XoError extends Error {
    */
   declare readonly orderHash?: OrderHash;
   /**
-   * The id of the bridge payment the failed operation was about, for
-   * `fetchBridgePayment({ paymentId })` and `waitForBridgePayment({ paymentId })`. Set on the
-   * errors of reading a payment and on every error raised after a quote was confirmed;
-   * `undefined` otherwise. When `mayHaveLanded` is true, read the payment by this id before
-   * doing anything else, and never confirm the quote again.
-   */
-  declare readonly paymentId?: string;
-  /**
    * The topic an error of a live subscription is about: `'market'`, `'user'`, `'portfolio'` or
    * `'activity'`. Set on the errors a subscription handle reports, so you know whose state to
    * read again; `undefined` on `subscription_overflow`, which is about the whole handle, and on
@@ -92,7 +84,6 @@ export class XoError extends Error {
       requestId: this.requestId,
       message: this.message,
       orderHash: this.orderHash,
-      paymentId: this.paymentId,
       topic: this.topic,
       mayHaveLanded: this.mayHaveLanded,
       ...this.extraJson(),
@@ -396,7 +387,8 @@ interface BodyFields {
  * - orderbook: `{ error }`, `{ error, message }` or `{ error, retry_after_ms }`
  * - sponsor: `{ error: { code, message } }`
  */
-function readBody(body: unknown): BodyFields {
+/** `bridge`: the body is the bridge's (Unifold's), which names its errors in `error_type`. */
+function readBody(body: unknown, bridge: boolean): BodyFields {
   if (!isRecord(body)) {
     return {};
   }
@@ -405,7 +397,10 @@ function readBody(body: unknown): BodyFields {
   const envelope = isRecord(error) ? error : undefined;
 
   const code =
-    asCode(response?.error) ?? asCode(error) ?? asCode(envelope?.code);
+    asCode(response?.error) ??
+    asCode(error) ??
+    asCode(envelope?.code) ??
+    (bridge ? asCode(body.error_type) : undefined);
 
   const message =
     asMessage(response?.message) ??
@@ -476,7 +471,7 @@ export interface ParseServiceErrorInput {
  * - a 429 is a {@link RateLimitError}; every other status is a {@link RequestRejectedError}
  *   with the HTTP `status`
  * - code: the first lower-snake-case string among `body.response.error`, `body.error`
- *   and `body.error.code`, otherwise `http_<status>`
+ *   and `body.error.code` (and, for the bridge, `body.error_type`), otherwise `http_<status>`
  * - message: `response.message`, `message` (a `string[]` is joined with `'; '`),
  *   `error.message`, or a non-code `error` string, otherwise `<service> responded <status>`
  * - retryAfter (milliseconds): `body.retry_after_ms`, otherwise the `Retry-After` header
@@ -484,7 +479,7 @@ export interface ParseServiceErrorInput {
  */
 export function parseServiceError(input: ParseServiceErrorInput): XoError {
   const { service, status, body, headers } = input;
-  const fields = attempt(() => readBody(body)) ?? {};
+  const fields = attempt(() => readBody(body, service === 'unifold')) ?? {};
 
   const code = fields.code ?? `http_${status}`;
   const message = fields.message ?? `${service} responded ${status}`;

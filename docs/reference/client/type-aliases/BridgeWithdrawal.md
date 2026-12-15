@@ -4,24 +4,9 @@
 type BridgeWithdrawal = object;
 ```
 
-A withdrawal that was made: the payment as XO answered once its funding was claimed, and the
-USDC transfer that funded it, mined. Follow the payment with `waitForBridgePayment`.
-
-A `transaction` whose `wait()` says `reverted` did not fund the payment, and the funding claim
-is used: send the payment's `deposit.amount` to its `deposit.address` yourself (once, before
-`fundBy`), then follow it.
+What [SecureClient.withdraw](../interfaces/SecureClient.md#withdraw) returns.
 
 ## Properties
-
-### payment
-
-```ts
-payment: BridgePayment;
-```
-
-The payment, with its `fundingClaimedAt` set.
-
-***
 
 ### transaction
 
@@ -29,4 +14,14 @@ The payment, with its `fundingClaimedAt` set.
 transaction: TransactionHandle;
 ```
 
-The USDC transfer from the trading wallet to the payment's deposit address.
+The USDC transfer out of the trading wallet, already mined.
+
+***
+
+### transfer
+
+```ts
+transfer: BridgeTransfer;
+```
+
+The withdrawal: follow it with `waitForBridgeTransfer({ transferId })`.

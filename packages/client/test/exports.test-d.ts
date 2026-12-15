@@ -40,6 +40,7 @@ import {
   type SubscriptionHandle,
   type TokenId,
   type TransactionFailedError,
+  type UnifoldConfig,
   type UserInputError,
   type WalletCredentials,
   type XoError,
@@ -152,8 +153,8 @@ describe('the options a client takes', () => {
       EnvironmentConfig | undefined
     >();
     expectTypeOf<EnvironmentConfig>().not.toHaveProperty('bundler');
-    expectTypeOf<EnvironmentConfig['bridge']>().toEqualTypeOf<
-      boolean | undefined
+    expectTypeOf<EnvironmentConfig['unifold']>().toEqualTypeOf<
+      UnifoldConfig | undefined
     >();
   });
 
@@ -235,7 +236,7 @@ describe('the public types', () => {
     expectTypeOf<TokenId>().toExtend<string>();
     expectTypeOf<ConditionId>().toExtend<Hex>();
     expectTypeOf<Service>().toEqualTypeOf<
-      'backend' | 'orderbook' | 'sponsor' | 'chain' | 'sdk'
+      'backend' | 'orderbook' | 'sponsor' | 'unifold' | 'chain' | 'sdk'
     >();
     expectTypeOf<XoErrorOptions['code']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<TransactionFailedError>().not.toHaveProperty('userOpHash');

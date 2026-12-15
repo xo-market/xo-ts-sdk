@@ -37,7 +37,7 @@ examples that need your key: `account:*`, `bridge:deposit`, `order:*`, `orders:*
 `XO_WALLET`, the address of any XO wallet. `smart-wallet:create-order` also needs `XO_SMART_WALLET`,
 and `usdc:transfer` needs `XO_TO`.
 
-`order:place-and-cancel`, `order:place-gtd`, `bridge:deposit` and `usdc:transfer` can spend real
+`order:place-and-cancel`, `order:place-gtd` and `usdc:transfer` can spend real
 USDC on mainnet, so run them from a wallet that holds only what you mean to risk;
 `orders:heartbeat` arms an account-wide auto-cancel, so run it from a wallet you don't trade by
 hand. `smart-wallet:create-order` deploys `XO_SMART_WALLET` first if it is new, once, with its

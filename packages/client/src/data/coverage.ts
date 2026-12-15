@@ -9,10 +9,9 @@
 // areas that the market routes brought up (`/charts`, `/market-comments`,
 // `/contests/:slug/markets`). A public or shared route of any other area (the ambassador
 // programme, badges, parlays, squads, ...) is skipped with `<area>: another area, not part of
-// the SDK yet`. The
-// bridge's deposit and withdraw routes are the bridge client's:
-// they are skipped with `BRIDGE`, whatever their method. Paths are the backend's route templates
-// under `/api`, spelled as the registry spells them.
+// the SDK yet`. Deposits and withdrawals go through the bridge (Unifold), not the backend: the
+// backend's only route of them here is the account's history (`/users/me/bridge-activities`).
+// Paths are the backend's route templates under `/api`, spelled as the registry spells them.
 //
 // `covered` is built from `routes.ts`, the table the client methods call, so a covered route
 // always has a method.
@@ -63,8 +62,6 @@ const COMMENTS = `market comments: ${NOT_YET} (a social feature)`;
 const CONTESTS = `contests: ${NOT_YET}`;
 /** A public or shared route of an area outside the client's areas. */
 const outside = (area: string) => `${area}: another area, ${NOT_YET}`;
-/** The bridge's deposit and withdraw routes: the bridge client sends them. */
-const BRIDGE = 'the bridge client (BridgeClient) calls it, not the data client';
 /** `POST /api/waitlist/signup`: it writes an email address, so the data client has no use for it. */
 const WAITLIST = 'email waitlist signup: not part of the SDK';
 
@@ -159,7 +156,6 @@ const SKIPPED: readonly SkippedRoute[] = [
   skip('POST', '/api/users/me/boarding-pass-claim/claim', FRONTEND_ONLY),
   skip('POST', '/api/users/me/boarding-pass-claim/confirm', FRONTEND_ONLY),
   skip('PATCH', '/api/users/me/boarding-pass-claim/steps', FRONTEND_ONLY),
-  skip('GET', '/api/users/me/bridge-activities', NOT_YET),
   skip('POST', '/api/users/me/claim-username', FRONTEND_ONLY),
   skip('GET', '/api/users/me/claimable-fees', NOT_YET),
   skip('GET', '/api/users/me/clob-pulse-pnl', NOT_YET),
@@ -290,17 +286,6 @@ const SKIPPED: readonly SkippedRoute[] = [
   skip('GET', '/api/badges', outside('badges')),
   skip('GET', '/api/badges/:tokenId', outside('badges')),
   skip('GET', '/api/badges/:tokenId/eligibility', outside('badges')),
-  skip('GET', '/api/bridge/halliday/assets', BRIDGE),
-  skip('GET', '/api/bridge/halliday/payments', BRIDGE),
-  skip('POST', '/api/bridge/halliday/payments', BRIDGE),
-  skip('GET', '/api/bridge/halliday/payments/:paymentId', BRIDGE),
-  skip(
-    'POST',
-    '/api/bridge/halliday/payments/:paymentId/funding-claim',
-    BRIDGE,
-  ),
-  skip('POST', '/api/bridge/halliday/payments/:paymentId/verification', BRIDGE),
-  skip('POST', '/api/bridge/halliday/quotes', BRIDGE),
   skip('GET', '/api/bridge/has-bridged', outside('bridge')),
   skip('GET', '/api/contests', outside('contests')),
   skip('GET', '/api/contests/:slug', outside('contests')),

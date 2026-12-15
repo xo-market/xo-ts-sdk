@@ -152,6 +152,41 @@ describe('the read-only guard', () => {
     expect(calls).toEqual([]);
   });
 
+  test("the bridge's reads pass, and a withdrawal's address is never created", async () => {
+    const unifold = liveEnv.unifold?.apiUrl as string;
+    const base = `${unifold}/v1/public`;
+    const fetchFn = readOnlyFetch(network);
+    const allowed: Array<[string, string]> = [
+      [`${base}/direct_executions/query`, '{"action_type":"deposit"}'],
+      [`${base}/transfers/withdrawals`, '{"external_user_id":"u"}'],
+      [`${base}/addresses/verify`, '{"address":"0x01"}'],
+      // The account's own deposit addresses: the same ones every time.
+      [`${base}/deposit_addresses`, '{"external_user_id":"u"}'],
+      [`${base}/deposit_addresses`, '{"action_type":"deposit"}'],
+    ];
+    for (const [url, body] of allowed) {
+      await expect(
+        fetchFn(url, { method: 'POST', body }),
+        url,
+      ).resolves.toBeInstanceOf(Response);
+    }
+    const refused: Array<[string, string]> = [
+      // A withdrawal's intent address: the step before a withdrawal sends.
+      [`${base}/deposit_addresses`, '{"action_type":"withdraw"}'],
+      [`${base}/deposit_addresses`, 'not json'],
+      [`${base}/other`, '{}'],
+      [`${backendUrl}/v1/public/transfers/withdrawals`, '{}'],
+      ['https://example.com/v1/public/addresses/verify', '{}'],
+    ];
+    for (const [url, body] of refused) {
+      await expect(
+        fetchFn(url, { method: 'POST', body }),
+        `${url} ${body}`,
+      ).rejects.toBeInstanceOf(E2eWriteRefused);
+    }
+    expect(network).toHaveBeenCalledTimes(allowed.length);
+  });
+
   test('liveFetch allows the sign-in routes and sponsor sign', async () => {
     const calls: HttpCall[] = [];
     const dir = mkdtempSync(join(tmpdir(), 'xo-sdk-e2e-allow-test-'));

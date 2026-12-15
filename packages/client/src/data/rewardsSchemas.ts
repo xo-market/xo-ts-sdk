@@ -664,6 +664,12 @@ export interface RewardsAprBasis {
 
 /** A programme rail (CP or USDC) of a market or a group, with its live state and its terms. */
 export interface RewardsRailState {
+  /** How many scoring rounds have been scored, on round-based programmes. */
+  rounds_scored?: number | null;
+  /** How many scoring rounds the programme has, on round-based programmes. */
+  rounds_total?: number | null;
+  /** The programme's id. */
+  program_id?: string | null;
   reward_enabled: boolean;
   active: boolean;
   inactive_reason: RewardsInactiveReason | null;
@@ -720,6 +726,9 @@ export interface RewardsMarket extends RewardsBonusLists {
 const railStateSchema = (obj: ObjFactory, enumOf: EnumFactory) => {
   const amount = amountSchema(obj, enumOf);
   return obj({
+    rounds_scored: z.number().nullish(),
+    rounds_total: z.number().nullish(),
+    program_id: z.string().nullish(),
     reward_enabled: z.boolean(),
     active: z.boolean(),
     inactive_reason: enumOf(INACTIVE_REASONS).nullable(),

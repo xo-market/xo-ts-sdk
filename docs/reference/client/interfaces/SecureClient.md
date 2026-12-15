@@ -271,51 +271,6 @@ await client.closeSubscriptions();
 
 ***
 
-### createDeposit()
-
-```ts
-createDeposit(request): Promise<BridgePayment>;
-```
-
-Confirms a deposit quote, once: the payment it gives says where to send the funds
-(`deposit`: a one-time address, the exact amount and the token). Sending them is up to you;
-then follow the payment with [waitForBridgePayment](#waitforbridgepayment). The bridge answers a repeated
-confirm with the payment it has. A payment in `CONFIRM_UNKNOWN` has no `deposit` yet: read it
-again with [fetchBridgePayment](#fetchbridgepayment) before you send anything.
-
-When the bridge asks the owner wallet to sign first, every item is checked and shown to your
-`verify` callback, and nothing is signed unless it approves them all. Without it, the call
-fails with `verification_required` and the payment waits: finish it with
-[verifyBridgePayment](#verifybridgepayment).
-
-#### Parameters
-
-| Parameter | Type | Description |
-| ------ | ------ | ------ |
-| `request` | [`CreateDepositRequest`](../type-aliases/CreateDepositRequest.md) | The `quote`, and `verify` when the bridge may ask for signatures. |
-
-#### Returns
-
-`Promise`\<[`BridgePayment`](../type-aliases/BridgePayment.md)\>
-
-#### Throws
-
-`invalid_input` for a request that is not valid (a withdrawal
-  quote included; nothing is sent), `client_closed` after [close](#close) or
-  [endAuthentication](#endauthentication), a 409 `RequestRejectedError` `quote_expired`,
-  `verification_required`, the signer's errors, and, with `mayHaveLanded: true` and the
-  `paymentId`, a confirm whose answer was lost: read the payment before anything else.
-
-#### Example
-
-```ts
-const [quote] = await client.quoteDeposit({ assetId, amount: '25' });
-const payment = await client.createDeposit({ quote });
-console.log(payment.deposit?.address, payment.deposit?.amount);
-```
-
-***
-
 ### createLimitOrder()
 
 ```ts
@@ -563,38 +518,37 @@ console.log(balances.collateral, balances.positions.map((p) => `${p.assetId}: ${
 
 ***
 
-### fetchBridgePayment()
+### fetchBridgeTransfer()
 
 ```ts
-fetchBridgePayment(request, options?): Promise<BridgePayment>;
+fetchBridgeTransfer(request, options?): Promise<BridgeTransfer>;
 ```
 
-Reads one payment by its id: a deposit or a withdrawal at any point of its life, or a quote
-nobody confirmed. Its `status` says what to do next.
+Reads one deposit or withdrawal. A withdrawal the bridge has not seen yet reads as
+`PENDING`.
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `request` | [`BridgePaymentRequest`](../type-aliases/BridgePaymentRequest.md) | The `paymentId`. |
-| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+| `request` | [`BridgeTransferRequest`](../type-aliases/BridgeTransferRequest.md) | The `transferId`: a withdrawal's XO transaction hash, or a deposit's id. |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | The options of a read. |
 
 #### Returns
 
-`Promise`\<[`BridgePayment`](../type-aliases/BridgePayment.md)\>
+`Promise`\<[`BridgeTransfer`](../type-aliases/BridgeTransfer.md)\>
+
+The transfer.
 
 #### Throws
 
-`invalid_input` for a request that is not valid,
-  `invalid_request_options` for bad options, `client_closed` after [close](#close) or
-  [endAuthentication](#endauthentication), a 404 `RequestRejectedError` `payment_not_found`, and the read
-  errors.
+`invalid_input`, `not_found` for a deposit id the
+  bridge does not know, `bridge_not_available`, `client_closed`, and the errors of a read.
 
 #### Example
 
 ```ts
-const payment = await client.fetchBridgePayment({ paymentId });
-console.log(payment.status, payment.fundingClaimedAt);
+const transfer = await client.fetchBridgeTransfer({ transferId });
 ```
 
 ***
@@ -672,6 +626,44 @@ console.log(market.variant, market.creator, market.commitment?.status);
 #### Inherited from
 
 [`PublicClient`](PublicClient.md).[`fetchConvictionMarket`](PublicClient.md#fetchconvictionmarket)
+
+***
+
+### fetchDepositAddresses()
+
+```ts
+fetchDepositAddresses(options?): Promise<DepositAddress[]>;
+```
+
+The trading wallet's deposit addresses, one per chain family (`evm`, `solana`, `bitcoin`…).
+Send any asset of [listDepositAssets](#listdepositassets) to the address of its family, on its chain, and
+it lands as USDC in the trading wallet. The addresses do not change: they are read once per
+client. Send at least the asset's `minimumUsd`: less may not be delivered.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | The options of a read. |
+
+#### Returns
+
+`Promise`\<[`DepositAddress`](../type-aliases/DepositAddress.md)[]\>
+
+The addresses.
+
+#### Throws
+
+`bridge_not_available`, `client_closed`, an
+  `UnexpectedResponseError` when the bridge answers with an address that is not for this
+  trading wallet, and the errors of a read.
+
+#### Example
+
+```ts
+const addresses = await client.fetchDepositAddresses();
+const evm = addresses.find((a) => a.chainFamily === 'evm');
+```
 
 ***
 
@@ -2133,81 +2125,74 @@ console.log(page.items.map((key) => `${key.id} ${key.name} ${key.revokedAt ?? 'a
 
 ***
 
-### listBridgeAssets()
+### listBridgeHistory()
 
 ```ts
-listBridgeAssets(request, options?): Paginated<BridgeAsset>;
+listBridgeHistory(request?, options?): Paginated<BridgeHistoryItem>;
 ```
 
-Lists the tokens a deposit can be paid in (`deposit`), or a withdrawal can deliver
-(`withdraw`), on one page. A deposit lands as USDC in the trading wallet whatever it is paid
-in. Pass an asset's `assetId` to a quote.
-
-Nothing is requested until the list is read. A bad request or option throws at once.
+Lists the account's finished deposits and withdrawals from XO's own records, newest first,
+with the conviction points each earned. Page through it with the returned list.
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `request` | [`ListBridgeAssetsRequest`](../type-aliases/ListBridgeAssetsRequest.md) | The `direction`. |
-| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+| `request?` | [`ListBridgeHistoryRequest`](../type-aliases/ListBridgeHistoryRequest.md) | A `dateFrom` and a `dateTo`, if given. |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | The options of a read. |
 
 #### Returns
 
-[`Paginated`](../type-aliases/Paginated.md)\<[`BridgeAsset`](../type-aliases/BridgeAsset.md)\>
+[`Paginated`](../type-aliases/Paginated.md)\<[`BridgeHistoryItem`](../type-aliases/BridgeHistoryItem.md)\>
+
+The history.
 
 #### Throws
 
-`invalid_input` for a direction that is neither,
-  `invalid_request_options` for bad options, `invalid_cursor` for any cursor (the list has
-  one page), `bridge_not_available` on an environment without deposits, `client_closed`
-  after [close](#close) or [endAuthentication](#endauthentication), and the read errors.
+`invalid_input`, `invalid_cursor`, `client_closed`, and the
+  errors of a read.
 
 #### Example
 
 ```ts
-const page = await client.listBridgeAssets({ direction: 'deposit' }).firstPage();
-console.log(page.items.map((asset) => `${asset.symbol} on ${asset.chain}: ${asset.assetId}`));
+for await (const page of client.listBridgeHistory()) {
+  for (const item of page.items) console.log(item.direction, item.amountUsd);
+}
 ```
 
 ***
 
-### listBridgePayments()
+### listBridgeTransfers()
 
 ```ts
-listBridgePayments(request?, options?): Paginated<BridgePayment>;
+listBridgeTransfers(request?, options?): Paginated<BridgeTransfer>;
 ```
 
-Lists the account's deposits and withdrawals, newest first, a page at a time. A quote nobody
-confirmed is not listed.
-
-Reading the list makes one request per page. Nothing is requested until the list is read. A
-bad request or option throws at once.
+Lists the account's deposits and withdrawals as the bridge has them, newest first, with
+their live status, on one page.
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `request?` | [`ListBridgePaymentsRequest`](../type-aliases/ListBridgePaymentsRequest.md) | The `direction` and the `status` to list, each optional. |
-| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of each request. |
+| `request?` | [`ListBridgeTransfersRequest`](../type-aliases/ListBridgeTransfersRequest.md) | Only one `direction`, if given. |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | The options of a read. |
 
 #### Returns
 
-[`Paginated`](../type-aliases/Paginated.md)\<[`BridgePayment`](../type-aliases/BridgePayment.md)\>
+[`Paginated`](../type-aliases/Paginated.md)\<[`BridgeTransfer`](../type-aliases/BridgeTransfer.md)\>
+
+The transfers, on one page.
 
 #### Throws
 
-`invalid_input` for a request that is not valid (the
-  status `QUOTED` included), `invalid_request_options` for bad options, `invalid_cursor` for a
-  cursor that is not a page of this list, `client_closed` after [close](#close) or
-  [endAuthentication](#endauthentication), and the read errors when a page fails.
+`invalid_input`, `invalid_cursor`,
+  `bridge_not_available`, `client_closed`, and the errors of a read.
 
 #### Example
 
 ```ts
-for await (const page of client.listBridgePayments({ direction: 'withdraw' })) {
-  console.log(page.items.map((payment) => `${payment.paymentId} ${payment.status}`));
-}
+const page = await client.listBridgeTransfers({ direction: 'deposit' }).firstPage();
 ```
 
 ***
@@ -2298,6 +2283,44 @@ for (const category of page.items) {
 #### Inherited from
 
 [`PublicClient`](PublicClient.md).[`listCategories`](PublicClient.md#listcategories)
+
+***
+
+### listDepositAssets()
+
+```ts
+listDepositAssets(options?): Paginated<BridgeAsset>;
+```
+
+Lists the tokens and chains a deposit can be sent from, on one page, with each one's
+minimum in USD. Whatever is sent lands as USDC in the trading wallet.
+
+Nothing is requested until the list is read. A bad option throws at once.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | The options of a read. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`BridgeAsset`](../type-aliases/BridgeAsset.md)\>
+
+The assets, on one page.
+
+#### Throws
+
+`invalid_cursor` for a cursor (the list is one page),
+  `bridge_not_available` on an environment without deposits, `client_closed`, and the
+  errors of a read.
+
+#### Example
+
+```ts
+const page = await client.listDepositAssets().firstPage();
+for (const asset of page.items) console.log(asset.chain, asset.symbol, asset.minimumUsd);
+```
 
 ***
 
@@ -3029,6 +3052,41 @@ console.log(page.items.map((order) => order.payouts));
 
 ***
 
+### listWithdrawAssets()
+
+```ts
+listWithdrawAssets(options?): Paginated<BridgeAsset>;
+```
+
+Lists the tokens and chains a withdrawal can deliver, on one page. Pass one, or its
+`assetId`, to [withdraw](#withdraw).
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | The options of a read. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`BridgeAsset`](../type-aliases/BridgeAsset.md)\>
+
+The assets, on one page.
+
+#### Throws
+
+`invalid_cursor`, `bridge_not_available`,
+  `client_closed`, and the errors of a read.
+
+#### Example
+
+```ts
+const page = await client.listWithdrawAssets().firstPage();
+const usdcOnBase = page.items.find((a) => a.chain === 'base' && a.symbol === 'USDC');
+```
+
+***
+
 ### mergePositions()
 
 ```ts
@@ -3313,86 +3371,6 @@ const orders = [
 ];
 const responses = await client.postOrders(orders);
 console.log(responses.map((response) => response.ok));
-```
-
-***
-
-### quoteDeposit()
-
-```ts
-quoteDeposit(request, options?): Promise<DepositQuote[]>;
-```
-
-Asks for the ways to deposit an amount of a token into XO: each quote says what goes in,
-what lands in the trading wallet (USDC) and what it costs, the one that lands the most first.
-A quote moves nothing; confirm one with [createDeposit](#createdeposit) before its `acceptBy`.
-
-A quote is a read: it is retried like one. The quotes carry no minimum or maximum: an amount
-the bridge does not take fails with `amount_out_of_range`, whose message names the bounds.
-
-#### Parameters
-
-| Parameter | Type | Description |
-| ------ | ------ | ------ |
-| `request` | [`QuoteDepositRequest`](../type-aliases/QuoteDepositRequest.md) | The `assetId` to pay in and the `amount`, in whole units of it. |
-| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
-
-#### Returns
-
-`Promise`\<[`DepositQuote`](../type-aliases/DepositQuote.md)[]\>
-
-#### Throws
-
-`invalid_input` for a request that is not valid,
-  `invalid_request_options` for bad options, a 400 `RequestRejectedError`
-  (`asset_not_supported`, `amount_out_of_range`, `amount_invalid`), `bridge_not_available`,
-  `client_closed` after [close](#close) or [endAuthentication](#endauthentication), and the read errors.
-
-#### Example
-
-```ts
-const [best] = await client.quoteDeposit({ assetId, amount: '25' });
-console.log(best?.output.amount, best?.fees.total);
-```
-
-***
-
-### quoteWithdrawal()
-
-```ts
-quoteWithdrawal(request, options?): Promise<WithdrawalQuote[]>;
-```
-
-Asks for the ways to withdraw an amount of USDC out of XO, delivered as a token to a
-recipient: each quote says what leaves the trading wallet, what the recipient gets and what
-it costs, the one that delivers the most first. A quote moves nothing; withdraw with one with
-[withdraw](#withdraw) before its `acceptBy`. Check the recipient: a valid address that is wrong
-cannot be undone.
-
-A quote is a read: it is retried like one. The quotes carry no minimum or maximum: an amount
-the bridge does not take fails with `amount_out_of_range`, whose message names the bounds.
-
-#### Parameters
-
-| Parameter | Type | Description |
-| ------ | ------ | ------ |
-| `request` | [`QuoteWithdrawalRequest`](../type-aliases/QuoteWithdrawalRequest.md) | The `assetId` to deliver, the `amount` of USDC and the `recipient`. See [QuoteWithdrawalRequest](../type-aliases/QuoteWithdrawalRequest.md). |
-| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
-
-#### Returns
-
-`Promise`\<[`WithdrawalQuote`](../type-aliases/WithdrawalQuote.md)[]\>
-
-#### Throws
-
-As [quoteDeposit](#quotedeposit), and a 400 `RequestRejectedError`
-  `recipient_invalid` for an address that is not one on the asset's network.
-
-#### Example
-
-```ts
-const [best] = await client.quoteWithdrawal({ assetId, amount: '25', recipient });
-console.log(best?.output.amount, best?.recipient);
 ```
 
 ***
@@ -3784,88 +3762,37 @@ console.log(receipt.status, receipt.blockNumber);
 
 ***
 
-### verifyBridgePayment()
+### waitForBridgeTransfer()
 
 ```ts
-verifyBridgePayment(request): Promise<BridgePayment>;
+waitForBridgeTransfer(request, options?): Promise<BridgeTransfer>;
 ```
 
-Finishes a payment that waits for the owner wallet's signatures (`NEEDS_VERIFICATION`), such
-as a deposit that failed with `verification_required`. Every item is checked and shown to
-`verify`, and nothing is signed unless it approves them all; the signatures are sent once. A
-payment in any other status is returned as it is, with nothing asked, signed or sent, so it
-is safe to call again.
+Reads a deposit or withdrawal until it is final: `COMPLETE`, `FAILED` or `REFUNDED`.
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `request` | [`VerifyBridgePaymentRequest`](../type-aliases/VerifyBridgePaymentRequest.md) | The `paymentId`, and `verify`, which approves each item. |
+| `request` | [`BridgeTransferRequest`](../type-aliases/BridgeTransferRequest.md) | The `transferId`. |
+| `options?` | [`WaitForBridgeTransferOptions`](../type-aliases/WaitForBridgeTransferOptions.md) | A `signal`, and a `timeout` in milliseconds (one hour by default). |
 
 #### Returns
 
-`Promise`\<[`BridgePayment`](../type-aliases/BridgePayment.md)\>
+`Promise`\<[`BridgeTransfer`](../type-aliases/BridgeTransfer.md)\>
+
+The final transfer.
 
 #### Throws
 
-`invalid_input` for a request that is not valid,
-  `client_closed` after [close](#close) or [endAuthentication](#endauthentication), a 404
-  `RequestRejectedError` `payment_not_found`, `verification_required` when `verify` did not
-  approve, the signer's errors, and, with `mayHaveLanded: true`, a sending of the signatures
-  whose answer was lost.
+`invalid_input`, `invalid_request_options`, a
+  `RequestAbortedError` when the signal aborts, a `TimeoutError` `bridge_wait_timeout`
+  naming the last status, and the errors of [fetchBridgeTransfer](#fetchbridgetransfer).
 
 #### Example
 
 ```ts
-const payment = await client.verifyBridgePayment({
-  paymentId,
-  verify: (item) => item.reason === 'EVM_OWNER',
-});
-console.log(payment.status);
-```
-
-***
-
-### waitForBridgePayment()
-
-```ts
-waitForBridgePayment(request, options?): Promise<BridgePayment>;
-```
-
-Waits until a payment is final, reading it every 10 seconds, and returns it. A final payment
-is not always a success: `COMPLETE` delivered, `EXPIRED` was not funded in time and
-`TAINTED` will not complete. `HALTED` is waited out: it may still finish. A read that fails
-because the service is down or slow is ridden out until the timeout. Waiting only reads: it
-is safe to call again.
-
-It takes a `signal` and a `timeout` for the whole wait, and no retries: it reads again by
-itself.
-
-#### Parameters
-
-| Parameter | Type | Description |
-| ------ | ------ | ------ |
-| `request` | [`BridgePaymentRequest`](../type-aliases/BridgePaymentRequest.md) | The `paymentId`. |
-| `options?` | [`WaitForBridgePaymentOptions`](../type-aliases/WaitForBridgePaymentOptions.md) | The `signal` that ends the wait, and the `timeout` of the whole wait (one hour by default, at most 24 hours). |
-
-#### Returns
-
-`Promise`\<[`BridgePayment`](../type-aliases/BridgePayment.md)\>
-
-#### Throws
-
-`invalid_input` for a request that is not valid,
-  `invalid_request_options` for bad options, `client_closed` after [close](#close) or
-  [endAuthentication](#endauthentication), a `RequestAbortedError` when the signal aborts (its `cause` is
-  the signal's reason), a `TimeoutError` `bridge_wait_timeout` when the payment was not final
-  in time (it goes on), a 404 `RequestRejectedError` `payment_not_found`, and the read errors
-  that are not ridden out.
-
-#### Example
-
-```ts
-const payment = await client.waitForBridgePayment({ paymentId }, { timeout: 30 * 60_000 });
-console.log(payment.status === 'COMPLETE' ? 'delivered' : payment.status);
+const transfer = await client.waitForBridgeTransfer({ transferId }, { timeout: 30 * 60_000 });
 ```
 
 ***
@@ -3876,45 +3803,41 @@ console.log(payment.status === 'COMPLETE' ? 'delivered' : payment.status);
 withdraw(request): Promise<BridgeWithdrawal>;
 ```
 
-Withdraws from XO with a quote: it confirms the quote, checks that the payment delivers to
-the quote's recipient and asks for exactly the quoted USDC, claims the payment's funding
-once, and sends that USDC from the trading wallet once. The bridge then delivers the quoted
-token to the recipient: follow it with [waitForBridgePayment](#waitforbridgepayment). Everything that can be
-checked is checked before the claim (the balance included), and a failure there leaves
-nothing claimed or sent.
+Withdraws from XO: checks the recipient, the balance and the minimum, asks the bridge for
+this withdrawal's address on XO, and sends the USDC there from the trading wallet once. The
+bridge then delivers the asset to the recipient: follow it with
+[waitForBridgeTransfer](#waitforbridgetransfer). A withdrawal is never repeated.
 
-Money moves once: the claim and the transfer are never repeated, and calling again for the
-same quote after the claim fails with `bridge_funding_claimed` and sends nothing. After an
-error with `mayHaveLanded: true`, read the payment with [fetchBridgePayment](#fetchbridgepayment) and look
-the transfer up by its `transactionHash` (or `nonce`) before you send anything yourself. A
-transfer that reverted is a result (`transaction.wait()` says `reverted`): the claim is used,
-so send the payment's `deposit.amount` to its `deposit.address` yourself.
+Accounts with two-factor authentication on withdrawals cannot withdraw through the SDK yet:
+they get `mfa_not_supported` and nothing is sent.
 
 #### Parameters
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
-| `request` | [`WithdrawRequest`](../type-aliases/WithdrawRequest.md) | The `quote`, and `verify` when the bridge may ask for signatures. |
+| `request` | [`WithdrawRequest`](../type-aliases/WithdrawRequest.md) | The `asset`, the USDC `amount` and the `recipient`. |
 
 #### Returns
 
 `Promise`\<[`BridgeWithdrawal`](../type-aliases/BridgeWithdrawal.md)\>
 
+The `transfer` and the mined `transaction`.
+
 #### Throws
 
-`invalid_input` for a request that is not valid (a deposit quote
-  included), `insufficient_balance`, `client_closed` after [close](#close) or
-  [endAuthentication](#endauthentication), `bridge_funding_mismatch` for a payment the SDK will not fund
-  (nothing claimed or sent), `bridge_funding_claimed` (`mayHaveLanded: true`) when the
-  funding was claimed already, the rail's checks before the confirm
-  (`previous_operation_pending` while an earlier transaction may still land), the bridge's
-  refusals, and a `TransactionFailedError` with `mayHaveLanded: true`, the `paymentId` and the
-  `transactionHash` or `nonce` when the transfer's outcome is unknown.
+`invalid_input` (amount, asset or recipient),
+  `insufficient_balance`, `amount_out_of_range` (under the asset's minimum),
+  `mfa_not_supported`, `bridge_not_available`, `client_closed`, the rail's refusals (all
+  `mayHaveLanded: false`, nothing sent), and the errors of the send, which say
+  `mayHaveLanded: true` with the `transactionHash` when money may have moved.
 
 #### Example
 
 ```ts
-const [quote] = await client.quoteWithdrawal({ assetId, amount: '25', recipient });
-const { payment, transaction } = await client.withdraw({ quote });
-console.log(payment.paymentId, (await transaction.wait()).status);
+const { transfer } = await client.withdraw({
+  asset: usdcOnBase,
+  amount: '25',
+  recipient: '0x…',
+});
+const done = await client.waitForBridgeTransfer({ transferId: transfer.transferId });
 ```

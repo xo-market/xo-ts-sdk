@@ -236,7 +236,7 @@ async function readAllowance(
 
 /**
  * `USDC.balanceOf(holder)`, in micro-USDC. Internal: not exported from the package. The bridge
- * client reads the trading wallet's balance with it before it claims the funding of a withdrawal.
+ * client reads the trading wallet's balance with it before it sends a withdrawal.
  */
 export async function readUsdcBalance(
   chain: ChainReader,
@@ -583,9 +583,9 @@ const railOf = new WeakMap<object, TxRail | undefined>();
  * (`rail_not_configured`), and the rail's preflight passes (`preflightRail`): the rail would
  * not refuse the send for its configuration (`sponsor_not_configured`, `direct_rail_eoa_only`,
  * a signer that cannot sign a digest, a closed client); and on the sponsored rail no earlier
- * transaction of the owner may still land (two nonce reads: `previous_operation_pending`). The
- * bridge calls it before it confirms a withdrawal, so the funding claim, which is one-time, is
- * never spent on a transfer that cannot be made. An account client this module did not build
+ * transaction of the owner may still land (two nonce reads: `previous_operation_pending`). A
+ * withdrawal calls it just before its one USDC transfer, so a send the rail would refuse
+ * stops with nothing sent. An account client this module did not build
  * passes, and so does a custom rail that has no checks.
  *
  * @throws the error the send would throw for the same refusal, with `mayHaveLanded: false`.

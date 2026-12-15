@@ -10,7 +10,7 @@ import {
   TransportError,
   UnexpectedResponseError,
   UserInputError,
-  type XoError,
+  XoError,
 } from './errors';
 import {
   type CallOptions,
@@ -190,7 +190,7 @@ export interface RateLimitUpdate {
 
 /** One request to a service, for {@link Transport.request}. */
 export interface TransportRequest {
-  service: 'backend' | 'orderbook' | 'sponsor';
+  service: 'backend' | 'orderbook' | 'sponsor' | 'unifold';
   method: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** The full path, starting with `/`. Backend paths include `/api`. */
   path: string;
@@ -676,6 +676,19 @@ export class Transport {
       );
     }
     const { kind, key: explicitKey, l1, l2 } = readAuth(o.auth, service, label);
+    // Unifold takes the publishable key only: no XO credential may reach it.
+    if (
+      service === 'unifold' &&
+      (kind !== 'none' ||
+        explicitKey !== undefined ||
+        l1 !== undefined ||
+        l2 !== undefined)
+    ) {
+      throw new UserInputError(
+        `${label}: no credentials can be sent to the unifold service`,
+        { service },
+      );
+    }
     // Provider credentials, an explicit key and explicit L1 or L2 headers all count. Checked
     // before anything is asked of the provider or sent, and the message names neither the URL
     // (it can hold a password) nor any credential.
@@ -836,6 +849,15 @@ export class Transport {
   }
 
   private baseUrl(service: TransportRequest['service']): string {
+    if (service === 'unifold') {
+      if (this.env.unifold === undefined) {
+        throw new XoError(
+          `The ${this.env.name} environment has no deposits or withdrawals (no unifold)`,
+          { code: 'bridge_not_available', service: 'sdk' },
+        );
+      }
+      return this.env.unifold.apiUrl;
+    }
     if (service === 'backend') {
       return this.env.backendUrl;
     }
@@ -885,6 +907,9 @@ export class Transport {
     });
     if (hasBody) {
       headers.set('content-type', 'application/json');
+    }
+    if (service === 'unifold' && this.env.unifold !== undefined) {
+      headers.set('x-publishable-key', this.env.unifold.publishableKey);
     }
     if (explicitKey !== undefined) {
       headers.set('authorization', `Bearer ${explicitKey}`);

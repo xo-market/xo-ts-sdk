@@ -38,6 +38,26 @@ The event's banner picture.
 
 ***
 
+### isLive
+
+```ts
+isLive: boolean;
+```
+
+Whether the event is live now, such as a match in play.
+
+***
+
+### liveSource
+
+```ts
+liveSource: string | null;
+```
+
+How the live state is set, such as `manual` or `automatic`. `null` when not live.
+
+***
+
 ### markets
 
 ```ts

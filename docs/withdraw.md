@@ -10,67 +10,95 @@ USDC leaves your trading wallet, and the bridge delivers the token you pick to a
 
 <!-- snippet: docs/snippets/withdraw.ts#withdraw-asset -->
 ```ts
-const { items } = await client
-  .listBridgeAssets({ direction: 'withdraw' })
-  .firstPage();
+const { items } = await client.listWithdrawAssets().firstPage();
 const usdc = items.find((a) => a.symbol === 'USDC' && a.chain === 'base');
 if (usdc === undefined) {
   throw new Error('USDC on Base is not listed');
 }
 ```
 
-## 2. Get a quote
-
-<!-- snippet: docs/snippets/withdraw.ts#withdraw-quote -->
-```ts
-const [quote] = await client.quoteWithdrawal({
-  assetId: usdc.assetId,
-  amount: '25', // USDC out of XO
-  recipient,
-});
-if (quote === undefined) {
-  throw new Error('No quote');
-}
-console.log(`${quote.output.amount} goes to ${quote.recipient}`);
-```
-
-The quote only checks that `recipient` is an address on that network. Check it yourself.
-
-## 3. Withdraw
+## 2. Withdraw
 
 <!-- snippet: docs/snippets/withdraw.ts#withdraw-send -->
 ```ts
-const { payment, transaction } = await client.withdraw({ quote });
-const receipt = await transaction.wait();
-console.log(`${payment.paymentId}: transfer ${receipt.status}`);
+const { transfer, transaction } = await client.withdraw({
+  asset: usdc, // or its assetId
+  amount: '25', // USDC out of XO
+  recipient,
+});
+console.log(`${transfer.transferId}: sent in ${transaction.transactionHash}`);
 ```
 
-`withdraw` confirms the quote and sends the USDC once. XO pays the gas by default. A second call
-for the same quote fails with `bridge_funding_claimed` and sends nothing. If the bridge asks your
-wallet to sign, pass `verify` as for a [deposit](deposit.md#sign-when-the-bridge-asks).
+`amount` is the USDC that leaves XO. XO pays the gas by default. Before anything is sent,
+`withdraw` checks:
 
-If the transfer says `reverted`, the payment is not funded: send its `deposit.amount` to its
-`deposit.address` yourself, once, before `fundBy`.
+- the amount: a number above 0 with at most 6 decimals (`invalid_input`);
+- the asset: one `listWithdrawAssets` lists (`invalid_input`);
+- the recipient: a valid address on the asset's chain, never a `0x` address for a non-EVM
+  chain (`invalid_input`);
+- your balance: you hold the amount (`insufficient_balance`);
+- the bridge's minimum: `amount_out_of_range`, whose message names it;
+- the bridge takes withdrawals from XO right now (`bridge_not_available`).
 
-## 4. Wait for it
+It then sends your USDC once, to an address the bridge made for this withdrawal. The recipient
+check only proves the address is valid. Check that it's the right one yourself.
+
+## 3. Wait for it
 
 <!-- snippet: docs/snippets/withdraw.ts#withdraw-wait -->
 ```ts
-const done = await client.waitForBridgePayment({
-  paymentId: payment.paymentId,
+const done = await client.waitForBridgeTransfer({
+  transferId: transfer.transferId,
 });
-console.log(`${done.paymentId}: ${done.status}`);
+console.log(`${done.transferId}: ${done.status}`);
 ```
 
-Only `COMPLETE` means it was delivered. The statuses are listed under
-[Payment status](deposit.md#payment-status).
+Only `COMPLETE` means it was delivered.
+
+## Transfer status
+
+Read a transfer with `fetchBridgeTransfer({ transferId })`, or list yours, newest first, with
+`listBridgeTransfers()`. A withdrawal's `transferId` is the hash of its USDC transfer on XO.
+
+| Status | Meaning |
+| --- | --- |
+| `PENDING` | Not delivered yet, or not seen by the bridge yet. |
+| `DELAYED` | Taking longer than usual. It may still complete. |
+| `COMPLETE` | Delivered. Final. |
+| `FAILED` | Not delivered. Final. For a withdrawal whose USDC transfer reverted, nothing left your wallet. |
+| `REFUNDED` | Not delivered, and the funds were returned. Final. |
+
+## Errors
+
+<!-- snippet: docs/snippets/withdraw.ts#withdraw-errors -->
+```ts
+try {
+  await client.withdraw({ asset: assetId, amount: '25', recipient });
+} catch (error) {
+  if (!WithdrawError.isError(error)) throw error;
+  if (error.code === 'mfa_not_supported') {
+    console.log(
+      'This account uses two-factor withdrawals: use the XO website',
+    );
+  } else if (error.mayHaveLanded === true) {
+    const hash =
+      error instanceof TransactionFailedError ? error.transactionHash : '';
+    console.log(`Look up the transfer ${hash} before you send again`);
+  } else {
+    console.log(`Nothing was sent: ${error.code}`);
+  }
+}
+```
+
+Accounts that turned on two-factor authentication for withdrawals can't withdraw through the
+SDK yet. They get `mfa_not_supported`, and nothing is sent. Withdraw from the XO website instead.
 
 ## When the outcome is unknown
 
-If `withdraw` throws with `mayHaveLanded: true`, read the payment with
-`fetchBridgePayment({ paymentId: error.paymentId })`. Then look the transfer up by the error's
-`transactionHash`, or its `nonce` when there is no hash, as in
-[Positions](positions.md#when-the-outcome-is-unknown). Send nothing until you know.
+If `withdraw` throws with `mayHaveLanded: true`, the USDC may have left your wallet. Look the
+transfer up by the error's `transactionHash`, or its `nonce` when there is no hash, as in
+[Positions](positions.md#when-the-outcome-is-unknown). Then read it with
+`fetchBridgeTransfer({ transferId: transactionHash })`. Send nothing until you know.
 
 ## Next steps
 

@@ -19,7 +19,6 @@ import { privateKey } from '../../src/wallet/publicSigner';
 import { installAccountData } from './mockAccountData';
 import { installBackend } from './mockBackend';
 import { installBackendData } from './mockBackendData';
-import { installBridge } from './mockBridge';
 import { installMarketData } from './mockMarketData';
 import { installOrderbook } from './mockOrderbook';
 import { installRewardsData } from './mockRewardsData';
@@ -28,9 +27,8 @@ import { OWNER, OWNER_PK, type RailChainStub, TX_HASH } from './railChain';
 import { testEnvWithBridge } from './testEnv';
 
 // A secure client signed in to the fakes of every XO service: the sign-in routes, the order
-// book (credentials, trading, balances), the account and rewards data, the bridge, the sponsor,
-// and a chain stub as the client's chain reader. The data and bridge fakes accept the key the
-// client signed in for. The trading wallet is the signer's own address, `OWNER`.
+// book (credentials, trading, balances), the account and rewards data, the sponsor, and a chain
+// stub as the client's chain reader. The data fakes accept the key the client signed in for. The trading wallet is the signer's own address, `OWNER`.
 
 /** An ERC-20 token other than USDC, with 18 decimals, that the chain stub knows. */
 export const OTHER_TOKEN: Address = getAddress(
@@ -170,7 +168,6 @@ export async function signedInClient(
   data: ReturnType<typeof installBackendData>;
   account: ReturnType<typeof installAccountData>;
   rewards: ReturnType<typeof installRewardsData>;
-  bridge: ReturnType<typeof installBridge>;
   trading: ReturnType<typeof installTrading>;
   sponsor: SponsorLog;
 }> {
@@ -183,7 +180,6 @@ export async function signedInClient(
   const data = installBackendData(server, { validKeys: [] });
   const account = installAccountData(server, data);
   const rewards = installRewardsData(server, data);
-  const bridge = installBridge(server, { backendUrl: env.backendUrl });
   const sponsor = installSponsor(server, env);
   // After the market data fake, whose clock is fixed: the L2 checks read the real one.
   server.use(
@@ -198,9 +194,8 @@ export async function signedInClient(
   });
   for (const { key } of auth.minted) {
     data.validKeys.add(key);
-    bridge.fixtures.validKeys.add(key);
   }
-  return { client, data, account, rewards, bridge, trading, sponsor };
+  return { client, data, account, rewards, trading, sponsor };
 }
 
 /** The calldata of the one call of a sponsored transaction, decoded with `abi`. */
