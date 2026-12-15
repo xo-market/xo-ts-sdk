@@ -158,6 +158,21 @@ export interface SendInto {
  */
 const SEND_WINDOW_BLOCKS = 50_000n;
 
+/**
+ * The same window in time, with margin (2 s a block): an execution the bridge created before it
+ * sweeps a send older than any the lookup counts, so its block is never read on chain.
+ */
+const SEND_WINDOW_MS = Number(SEND_WINDOW_BLOCKS) * 2_000;
+
+/** Whether `e` was created before the window that ends at `sentAt` (seconds). Unknown: no. */
+function createdBeforeWindow(
+  e: { created_at?: string },
+  sentAt: number,
+): boolean {
+  const created = e.created_at === undefined ? NaN : Date.parse(e.created_at);
+  return Number.isFinite(created) && created < sentAt * 1000 - SEND_WINDOW_MS;
+}
+
 const REVERTED_REASON =
   'The USDC transfer reverted on XO, so nothing left your wallet';
 
@@ -679,7 +694,8 @@ export class FundsClient {
         isAddressEqual(wallet, sent.to) &&
         e.source_chain_id === chainId &&
         e.source_amount_base_unit === amount &&
-        TX_HASH_PATTERN.test(e.transaction_hash)
+        TX_HASH_PATTERN.test(e.transaction_hash) &&
+        !createdBeforeWindow(e, sent.timestamp)
       );
     });
     const [sweeps, sends] = await Promise.all([

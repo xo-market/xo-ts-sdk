@@ -72,6 +72,8 @@ export function fundsRig(
     withdrawals: [] as Array<Record<string, unknown>>,
     /** The XO block of a bridge sweep, by tx hash (lower case). Default 105. */
     blocks: {} as Record<string, bigint>,
+    /** Every sweep whose block was read on chain, in order. */
+    blockReads: [] as string[],
     /** USDC transfers into INTENT on XO; SENT_TX's own is there by default. */
     sendsTo: [
       { blockNumber: SENT_BLOCK, logIndex: 0, amount: 3_000_000n },
@@ -208,7 +210,10 @@ export function fundsRig(
         }
       );
     },
-    blockOf: async (txHash) => state.blocks[txHash.toLowerCase()] ?? 105n,
+    blockOf: async (txHash) => {
+      state.blockReads.push(txHash.toLowerCase());
+      return state.blocks[txHash.toLowerCase()] ?? 105n;
+    },
     sendsTo: async (to, fromBlock, toBlock) =>
       state.sendsTo.filter(
         (s) =>

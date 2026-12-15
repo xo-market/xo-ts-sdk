@@ -337,6 +337,25 @@ describe('a withdrawal the bridge records only by its own sweep', () => {
     });
   });
 
+  test('old executions on the address are never read on chain: only those inside the window', async () => {
+    // A client that withdraws the same amount to the same recipient every day must not read a
+    // year of sweeps on every poll.
+    const { funds, state } = fundsRig(server);
+    const OLD = `0x${'0d'.repeat(32)}`;
+    state.withdrawExecutions.push(
+      sweep({
+        id: 'last-week',
+        sweepTx: OLD,
+        createdAt: '2026-12-09T00:00:00.000Z',
+      }),
+      sweep({}),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'COMPLETE',
+    });
+    expect(state.blockReads).not.toContain(OLD);
+  });
+
   // Review of PR #22: two withdrawals of the same amount to the same recipient, close together.
   describe('two sends of the same amount to the same withdraw address', () => {
     const FIRST_SWEEP = `0x${'f1'.repeat(32)}`;
