@@ -1,4 +1,4 @@
-import type { Address } from 'viem';
+import { type Address, isAddressEqual } from 'viem';
 import { createChainReader } from '../account/chain';
 import {
   AccountClient,
@@ -2009,6 +2009,17 @@ export async function createSecureClient(
     sendUsdc: async (to, amount) => {
       await preflightSend(account, 'withdraw() sends USDC');
       return account.transferUsdc(to, amount);
+    },
+    readSend: async (txHash) => {
+      const read = await chain.getTokenTransfers?.(txHash, env.contracts.usdc);
+      if (read === undefined) {
+        return undefined;
+      }
+      const trader = await traderAddress();
+      const sent = read.transfers.find((t) => isAddressEqual(t.from, trader));
+      return sent === undefined
+        ? undefined
+        : { to: sent.to, amount: sent.amount, timestamp: read.timestamp };
     },
   });
 

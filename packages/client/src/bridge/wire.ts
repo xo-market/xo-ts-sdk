@@ -162,10 +162,13 @@ export interface UnifoldExecution {
   destination_amount_usd?: string;
   created_at?: string;
   updated_at?: string;
-  destination_transaction_hashes: string[];
+  /** Null while the delivery is in flight (seen live). */
+  destination_transaction_hashes?: string[] | null;
   status: string;
   failure_reason: string | null;
   destination_token_metadata?: { decimals?: number | null } | null;
+  /** The address the execution moved funds out of: a withdrawal's withdraw address. */
+  deposit_wallet?: { address: string };
 }
 
 const tokenMetadata = (obj: ObjFactory) =>
@@ -197,7 +200,7 @@ const execution = (obj: ObjFactory, enumOf: EnumFactory) =>
     updated_at: z.string().optional(),
     explorer_url: z.string(),
     destination_explorer_url: z.string().nullable(),
-    destination_transaction_hashes: z.array(z.string()),
+    destination_transaction_hashes: z.array(z.string()).nullish(),
     status: enumOf(EXECUTION_STATUSES),
     failure_reason: z.string().nullable(),
     source_token_metadata: tokenMetadata(obj),
@@ -210,6 +213,8 @@ const execution = (obj: ObjFactory, enumOf: EnumFactory) =>
     source_currency: z.string().optional(),
     destination_currency: z.string().optional(),
     estimated_processing_time: z.number().nullish(),
+    // Sent on withdraw executions (seen live 2026-12-16), not on deposit ones.
+    action_type: z.string().optional(),
   });
 
 export const ExecutionsSchema = defineSchema<{

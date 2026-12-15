@@ -267,6 +267,74 @@ describe('createChainReader', () => {
     expect(error.service).toBe('chain');
   });
 
+  describe('getTokenTransfers', () => {
+    const TRANSFER =
+      '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+    const FROM = '0x2222222222222222222222222222222222222222';
+    const TO = '0x5555555555555555555555555555555555555555';
+    const topic = (a: string) => `0x${'00'.repeat(12)}${a.slice(2)}`;
+    const receipt = (o: { status?: string; logs?: unknown[] } = {}) => ({
+      transactionHash: TX_HASH,
+      blockHash: BLOCK.hash,
+      blockNumber: BLOCK.number,
+      transactionIndex: '0x0',
+      from: OWNER,
+      to: USDC,
+      cumulativeGasUsed: '0x5208',
+      gasUsed: '0x5208',
+      effectiveGasPrice: '0x0',
+      contractAddress: null,
+      logs: o.logs ?? [],
+      logsBloom: `0x${'00'.repeat(256)}`,
+      status: o.status ?? '0x1',
+      type: '0x2',
+    });
+    const log = (token: string, from: string, to: string, amount: bigint) => ({
+      address: token,
+      topics: [TRANSFER, topic(from), topic(to)],
+      data: `0x${amount.toString(16).padStart(64, '0')}`,
+      blockHash: BLOCK.hash,
+      blockNumber: BLOCK.number,
+      transactionHash: TX_HASH,
+      transactionIndex: '0x0',
+      logIndex: '0x0',
+      removed: false,
+    });
+
+    test("a mined transaction: the token's transfers and the block time", async () => {
+      node({
+        eth_getTransactionReceipt: () =>
+          receipt({
+            logs: [
+              log(USDC, FROM, TO, 3_000_000n),
+              log(`0x${'77'.repeat(20)}`, FROM, TO, 9n),
+            ],
+          }),
+        eth_getBlockByNumber: () => BLOCK,
+      });
+      expect(
+        await createChainReader(env).getTokenTransfers?.(TX_HASH, USDC),
+      ).toEqual({
+        timestamp: Number(BLOCK.timestamp),
+        transfers: [{ from: FROM, to: TO, amount: 3_000_000n }],
+      });
+    });
+
+    test('not mined, or reverted: undefined', async () => {
+      node({ eth_getTransactionReceipt: () => null });
+      expect(
+        await createChainReader(env).getTokenTransfers?.(TX_HASH, USDC),
+      ).toBeUndefined();
+      node({
+        eth_getTransactionReceipt: () => receipt({ status: '0x0' }),
+        eth_getBlockByNumber: () => BLOCK,
+      });
+      expect(
+        await createChainReader(env).getTokenTransfers?.(TX_HASH, USDC),
+      ).toBeUndefined();
+    });
+  });
+
   test('sendRawTransaction: returns the node hash; a JSON-RPC error is a definite rejection', async () => {
     const seen = node({ eth_sendRawTransaction: () => TX_HASH });
     const reader = createChainReader(env);

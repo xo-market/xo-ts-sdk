@@ -279,6 +279,7 @@ describe('the funds client', () => {
     sendUsdc: async () => {
       throw new Error('not needed');
     },
+    readSend: async () => undefined,
   });
 
   test.each([

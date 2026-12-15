@@ -156,7 +156,7 @@ export function mapExecution(
   raw: UnifoldExecution,
   direction: BridgeDirection = 'deposit',
 ): BridgeTransfer {
-  const delivered = raw.destination_transaction_hashes;
+  const delivered = raw.destination_transaction_hashes ?? [];
   return {
     transferId: raw.id,
     direction,

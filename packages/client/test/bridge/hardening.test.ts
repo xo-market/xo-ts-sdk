@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { FundsClient } from '../../src/bridge/funds';
 import type { Transport, TransportRequest } from '../../src/core/transport';
 import { fundsRig, INTENT, SENT_TX, TRADER } from '../helpers/fundsRig';
-import { executionFixture } from '../helpers/mockUnifold';
+import { executionFixture, withdrawalFixture } from '../helpers/mockUnifold';
 import { TEST_UNIFOLD_URL, testEnvWithBridge } from '../helpers/testEnv';
 
 // The checks the whole-branch review asked for: what a client moving real money relies on.
@@ -52,6 +52,7 @@ describe("the bridge's reads that are POSTs", () => {
       sendUsdc: async () => {
         throw new Error('not needed');
       },
+      readSend: async () => undefined,
     });
     await funds.listTransfers();
     const reads = requests.filter((r) => r.method === 'POST');
@@ -208,6 +209,117 @@ describe('a withdrawal looked up by its XO transaction', () => {
       transferId: SENT_TX,
       direction: 'withdraw',
       status: 'COMPLETE',
+    });
+  });
+});
+
+// Live, 2026-12-16: Unifold records only its own sweep out of the withdraw address, never the
+// XO transfer that funded it, and it reuses that address for every withdrawal to the same
+// recipient and token. The SDK reads its own transfer on XO (address, amount, block time) and
+// takes the earliest execution on that address, of that amount, created after it.
+describe('a withdrawal the bridge records only by its own sweep', () => {
+  const SWEEP = `0x${'5e'.repeat(32)}`;
+  const BASE_TX = `0x${'ba'.repeat(32)}`;
+  const sweep = (o: {
+    id?: string;
+    createdAt?: string;
+    amount?: string;
+    status?: string;
+    hashes?: string[] | null;
+    sweepTx?: string;
+  }) => ({
+    ...executionFixture({ status: o.status ?? 'succeeded' }),
+    id: o.id ?? 'exec_w',
+    transaction_hash: o.sweepTx ?? SWEEP,
+    deposit_wallet_id: 'wallet_w',
+    // Withdraw executions carry it live; deposit executions do not.
+    action_type: 'withdraw',
+    deposit_wallet: {
+      chain_type: 'ethereum',
+      address_type: 'default',
+      address: INTENT,
+    },
+    source_chain_id: String(testEnvWithBridge.chainId),
+    destination_chain_id: '8453',
+    source_amount_base_unit: o.amount ?? '3000000',
+    created_at: o.createdAt ?? '2026-12-16T00:00:20.000Z',
+    destination_transaction_hashes:
+      o.hashes === undefined ? [BASE_TX] : o.hashes,
+  });
+
+  test('is found by its withdraw address, amount and time', async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(sweep({}));
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      direction: 'withdraw',
+      status: 'COMPLETE',
+      source: { transactionHash: SENT_TX },
+      destination: { transactionHash: BASE_TX },
+    });
+    expect(
+      await funds.waitForTransfer(
+        { transferId: SENT_TX },
+        { timeoutMs: 1_000 },
+      ),
+    ).toMatchObject({ status: 'COMPLETE' });
+  });
+
+  test('one from before the send, or of another amount, is not it', async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(
+      sweep({ id: 'old', createdAt: '2026-12-15T23:50:00.000Z' }),
+      sweep({ id: 'other', amount: '5000000' }),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      status: 'PENDING',
+    });
+  });
+
+  test('of two after the send, the earliest', async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(
+      sweep({
+        id: 'later',
+        createdAt: '2026-12-16T00:05:00.000Z',
+        status: 'pending',
+        hashes: [],
+      }),
+      sweep({ id: 'first', createdAt: '2026-12-16T00:00:20.000Z' }),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'COMPLETE',
+    });
+  });
+
+  test("the bridge's withdrawal row of that sweep wins over the execution", async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(sweep({ status: 'pending', hashes: [] }));
+    state.withdrawals.push(
+      withdrawalFixture({ sourceTx: SWEEP, status: 'succeeded' }),
+    );
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      transferId: SENT_TX,
+      status: 'COMPLETE',
+      amountUsd: '25.00',
+    });
+  });
+
+  test('in flight, with no delivery hashes yet (null), it reads PENDING', async () => {
+    const { funds, state } = fundsRig(server);
+    state.withdrawExecutions.push(sweep({ status: 'pending', hashes: null }));
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'PENDING',
+      destination: { transactionHash: null },
+    });
+  });
+
+  test('a send not mined yet reads PENDING', async () => {
+    const { funds, state } = fundsRig(server, { sent: null });
+    state.withdrawExecutions.push(sweep({}));
+    expect(await funds.fetchTransfer({ transferId: SENT_TX })).toMatchObject({
+      status: 'PENDING',
     });
   });
 });

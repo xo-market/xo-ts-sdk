@@ -2,10 +2,14 @@ import {
   type Address,
   BaseError,
   createPublicClient,
+  erc20Abi,
   type Hex,
   http,
+  isAddressEqual,
   keccak256,
+  parseEventLogs,
   RpcRequestError,
+  TransactionReceiptNotFoundError,
   WaitForTransactionReceiptTimeoutError,
 } from 'viem';
 import type { EnvironmentConfig } from '../core/env';
@@ -100,6 +104,21 @@ export interface ChainReader extends ContractReader {
    * lookup itself fails; the rail then treats the outcome as unknown.
    */
   getTransaction?(hash: Hex): Promise<'found' | 'not_found'>;
+  /**
+   * The ERC-20 `Transfer`s of `token` in the mined transaction `hash`, with its block's time
+   * (seconds). Undefined when it is not mined yet, or reverted. A withdrawal reads its USDC
+   * transfer with it, to find the bridge's record of it.
+   */
+  getTokenTransfers?(
+    hash: Hex,
+    token: Address,
+  ): Promise<TokenTransfers | undefined>;
+}
+
+/** What {@link ChainReader.getTokenTransfers} reads from one transaction. */
+export interface TokenTransfers {
+  timestamp: number;
+  transfers: Array<{ from: Address; to: Address; amount: bigint }>;
 }
 
 /** Per JSON-RPC request. */
@@ -358,6 +377,39 @@ export function createChainReader(env: EnvironmentConfig): ChainReader {
         client.request({ method: 'eth_getTransactionByHash', params: [hash] }),
       );
       return isObject(tx) ? 'found' : 'not_found';
+    },
+
+    async getTokenTransfers(
+      hash: Hex,
+      token: Address,
+    ): Promise<TokenTransfers | undefined> {
+      const receipt = await rpc('eth_getTransactionReceipt', () =>
+        client
+          .getTransactionReceipt({ hash })
+          .catch((error: unknown) =>
+            error instanceof TransactionReceiptNotFoundError
+              ? undefined
+              : Promise.reject(error),
+          ),
+      );
+      if (receipt === undefined || receipt.status !== 'success') {
+        return undefined;
+      }
+      const block = await rpc('eth_getBlockByNumber', () =>
+        client.getBlock({ blockNumber: receipt.blockNumber }),
+      );
+      const transfers = parseEventLogs({
+        abi: erc20Abi,
+        eventName: 'Transfer',
+        logs: receipt.logs,
+      })
+        .filter((l) => isAddressEqual(l.address, token))
+        .map((l) => ({
+          from: l.args.from,
+          to: l.args.to,
+          amount: l.args.value,
+        }));
+      return { timestamp: Number(block.timestamp), transfers };
     },
 
     async sendRawTransaction(raw: Hex) {

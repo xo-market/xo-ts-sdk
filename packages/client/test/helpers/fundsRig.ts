@@ -2,7 +2,7 @@ import { HttpResponse, http } from 'msw';
 import type { SetupServer } from 'msw/node';
 import type { Address, Hex } from 'viem';
 import type { TxResult } from '../../src/account/chain';
-import { FundsClient } from '../../src/bridge/funds';
+import { FundsClient, type SentUsdc } from '../../src/bridge/funds';
 import { Transport } from '../../src/core/transport';
 import { depositTokensFixture, destinationTokensFixture } from './mockUnifold';
 import { TEST_UNIFOLD_URL, testEnvWithBridge } from './testEnv';
@@ -11,6 +11,8 @@ export const TRADER = '0x2222222222222222222222222222222222222222' as Address;
 export const EXTERNAL_ID = 'did:privy:test-user';
 export const INTENT = '0x5555555555555555555555555555555555555555';
 export const SENT_TX = `0x${'cd'.repeat(32)}` as Hex;
+/** The block time of SENT_TX, in seconds: 2026-12-16T00:00:00Z. */
+export const SENT_AT = Date.parse('2026-12-16T00:00:00Z') / 1000;
 const USDC_E_XO = '0x80c12230ce677e6f304027a14780edd2a829ab0c';
 
 export type UnifoldCall = {
@@ -53,6 +55,8 @@ export function fundsRig(
     verify?: { valid: boolean; failure_code?: string };
     send?: (to: Address, amount: string) => Promise<TxResult>;
     minimum?: number;
+    /** What `SENT_TX` moved on XO; `null`: not mined yet. Default: 3 USDC to INTENT at SENT_AT. */
+    sent?: SentUsdc | null;
   } = {},
 ) {
   const calls: UnifoldCall[] = [];
@@ -175,6 +179,18 @@ export function fundsRig(
         sends.push({ to, amount });
         return { txHash: SENT_TX, status: 'success', blockNumber: 1n };
       }),
+    readSend: async (txHash) => {
+      if (txHash.toLowerCase() !== SENT_TX || o.sent === null) {
+        return undefined;
+      }
+      return (
+        o.sent ?? {
+          to: INTENT as Address,
+          amount: 3_000_000n,
+          timestamp: SENT_AT,
+        }
+      );
+    },
     pollMs: 5,
   });
   return { funds, calls, sends, state, usdcE: USDC_E_XO };

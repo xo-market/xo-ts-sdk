@@ -1,6 +1,13 @@
 // Deposits and withdrawals through Unifold. Unifold's shapes stay in wire.ts and map.ts; every
 // method here returns the models of models/funds.ts.
-import { type Address, getAddress, isAddress, parseUnits } from 'viem';
+import {
+  type Address,
+  getAddress,
+  type Hex,
+  isAddress,
+  isAddressEqual,
+  parseUnits,
+} from 'viem';
 import type { TxResult } from '../account/chain';
 import { withLanded } from '../account/internal';
 import type { EnvironmentConfig } from '../core/env';
@@ -35,6 +42,7 @@ import {
   ExecutionsSchema,
   SupportedDepositTokensSchema,
   SupportedDestinationTokensSchema,
+  type UnifoldExecution,
   type UnifoldWallet,
   VerifyAddressSchema,
   WithdrawalsSchema,
@@ -123,6 +131,22 @@ export function externalUserIdOf(
   return typeof privyId === 'string' && privyId !== '' ? privyId : trader;
 }
 
+/** A withdrawal's USDC transfer on XO, as {@link FundsClientOptions.readSend} reads it. */
+export interface SentUsdc {
+  /** The withdraw address it went to. */
+  to: Address;
+  /** Micro-USDC. */
+  amount: bigint;
+  /** The block's time, in seconds. */
+  timestamp: number;
+}
+
+/**
+ * How far before a send's block time an execution may be stamped and still be its: the bridge's
+ * clock and the chain's are not the same clock.
+ */
+const CLOCK_SKEW_MS = 60_000;
+
 export interface FundsClientOptions {
   env: EnvironmentConfig;
   /** The SDK transport. Unifold calls go to its `'unifold'` service. */
@@ -137,6 +161,11 @@ export interface FundsClientOptions {
   usdcBalance: () => Promise<bigint>;
   /** Sends USDC from the trading wallet once and waits for it to be mined. */
   sendUsdc: (to: Address, amount: string) => Promise<TxResult>;
+  /**
+   * The trading wallet's USDC transfer in the XO transaction `txHash`; undefined when it is not
+   * mined yet, reverted, or moved no USDC from the trading wallet.
+   */
+  readSend: (txHash: Hex) => Promise<SentUsdc | undefined>;
   /** How often a wait reads, in milliseconds. */
   pollMs?: number;
 }
@@ -581,6 +610,15 @@ export class FundsClient {
     direction: BridgeDirection,
     call?: CallOptions,
   ): Promise<BridgeTransfer[]> {
+    return (await this.#rawExecutions(direction, call)).map((row) =>
+      mapExecution(row, direction),
+    );
+  }
+
+  async #rawExecutions(
+    direction: BridgeDirection,
+    call?: CallOptions,
+  ): Promise<UnifoldExecution[]> {
     const raw = await noneIfUnknownUser(
       this.#post(
         '/v1/public/direct_executions/query',
@@ -593,9 +631,35 @@ export class FundsClient {
         'read',
       ),
     );
-    return raw === undefined
-      ? []
-      : raw.data.map((row) => mapExecution(row, direction));
+    return raw === undefined ? [] : raw.data;
+  }
+
+  /**
+   * The bridge's execution of the withdrawal funded by `sent`: the earliest on its withdraw
+   * address, of the same amount, stamped after the send. The bridge reuses a withdraw address
+   * for every withdrawal to the same recipient and token, and records only its own sweep out
+   * of it, so the address alone does not tell two withdrawals apart.
+   */
+  #executionOf(
+    sent: SentUsdc,
+    executions: UnifoldExecution[],
+  ): UnifoldExecution | undefined {
+    const after = sent.timestamp * 1000 - CLOCK_SKEW_MS;
+    const chainId = String(this.#o.env.chainId);
+    const stamp = (e: UnifoldExecution) => Date.parse(e.created_at ?? '');
+    return executions
+      .filter((e) => {
+        const from = e.deposit_wallet?.address;
+        return (
+          from !== undefined &&
+          isAddress(from, { strict: false }) &&
+          isAddressEqual(from, sent.to) &&
+          e.source_chain_id === chainId &&
+          e.source_amount_base_unit === sent.amount.toString() &&
+          stamp(e) >= after
+        );
+      })
+      .sort((a, b) => stamp(a) - stamp(b))[0];
   }
 
   /** The account's deposits and withdrawals the bridge knows of, newest first. */
@@ -639,20 +703,39 @@ export class FundsClient {
       // A withdrawal shows up in either list of the bridge, keyed by the XO transfer that
       // funded it: the withdrawals, and the executions of withdraw addresses (which the XO
       // website follows). The withdrawal row wins; an execution is read as the withdrawal.
-      const sameTx = (t: BridgeTransfer) =>
-        t.source.transactionHash?.toLowerCase() === id.toLowerCase();
-      const [withdrawals, executions] = await Promise.all([
+      const sameTx = (hash: string) => (t: BridgeTransfer) =>
+        t.source.transactionHash?.toLowerCase() === hash.toLowerCase();
+      const [withdrawals, rawExecutions] = await Promise.all([
         this.#withdrawals(call),
-        this.#executions('withdraw', call),
+        this.#rawExecutions('withdraw', call),
       ]);
-      const row = withdrawals.find(sameTx);
+      const executions = rawExecutions.map((row) =>
+        mapExecution(row, 'withdraw'),
+      );
+      const row = withdrawals.find(sameTx(id));
       if (row !== undefined) {
         return row;
       }
-      const execution = executions.find(sameTx);
-      return execution === undefined
-        ? this.#notSeenYet(id)
-        : { ...execution, transferId: id };
+      const execution = executions.find(sameTx(id));
+      if (execution !== undefined) {
+        return { ...execution, transferId: id };
+      }
+      // The bridge records its own sweep out of the withdraw address, not this transfer into
+      // it: find the sweep from what this transfer moved, and report it under this id.
+      const sent = await this.#o.readSend(id as Hex);
+      const sweep =
+        sent === undefined ? undefined : this.#executionOf(sent, rawExecutions);
+      if (sweep === undefined) {
+        return this.#notSeenYet(id);
+      }
+      const found =
+        withdrawals.find(sameTx(sweep.transaction_hash)) ??
+        mapExecution(sweep, 'withdraw');
+      return {
+        ...found,
+        transferId: id,
+        source: { ...found.source, transactionHash: id },
+      };
     }
     const found = (await this.#deposits(call)).find((t) => t.transferId === id);
     if (found === undefined) {

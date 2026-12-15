@@ -52,6 +52,7 @@ describeLive('Live bridge assets on mainnet (strict, no wallet)', () => {
     sendUsdc: async () => {
       throw new Error('nothing is sent');
     },
+    readSend: async () => undefined,
   });
 
   test('the deposit assets include USDC on Base, each with its minimum, and never XO itself', async () => {
