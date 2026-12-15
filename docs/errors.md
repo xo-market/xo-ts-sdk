@@ -164,6 +164,8 @@ false`, unless the send itself failed. `insufficient_balance` is under On chain.
 | `mfa_not_supported` | `XoError` | The account uses two-factor withdrawals. Withdraw from the XO website. |
 | `bridge_wait_timeout` | `TimeoutError` | The transfer is still going. Wait again, or check it later. |
 | `not_found` | `XoError` | No deposit has that `transferId`. Check it. |
+| `user_not_found` | `RequestRejectedError` | The bridge has no record of the account yet. Its transfer lists read empty. |
+| `wallet_not_found` | `RequestRejectedError` | As `user_not_found`. |
 | `mfa_required` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
 | `mfa_invalid` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
 

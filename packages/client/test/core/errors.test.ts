@@ -386,6 +386,28 @@ describe('XoError secrets', () => {
     expect(e.message).toBe('m');
   });
 
+  test("the bridge's `error_type` is the code, after the other places a code is read", () => {
+    const unknown = parse('unifold', 404, {
+      status_code: 404,
+      error_type: 'user_not_found',
+      message: 'User not found',
+    });
+    expect(unknown).toMatchObject({
+      code: 'user_not_found',
+      message: 'User not found',
+      status: 404,
+    });
+    // `error` still wins when both are there.
+    expect(
+      parse('unifold', 400, { error: 'bad_request', error_type: 'other_code' })
+        .code,
+    ).toBe('bad_request');
+    // Not a code: ignored.
+    expect(parse('unifold', 404, { error_type: 'Not Found' }).code).toBe(
+      'http_404',
+    );
+  });
+
   test('parseServiceError redacts an API key echoed by the server', () => {
     const e = parse('backend', 401, {
       statusCode: 401,

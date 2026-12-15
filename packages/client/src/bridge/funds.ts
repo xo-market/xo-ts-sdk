@@ -4,7 +4,12 @@ import { type Address, getAddress, isAddress, parseUnits } from 'viem';
 import type { TxResult } from '../account/chain';
 import { withLanded } from '../account/internal';
 import type { EnvironmentConfig } from '../core/env';
-import { TimeoutError, UserInputError, XoError } from '../core/errors';
+import {
+  RequestRejectedError,
+  TimeoutError,
+  UserInputError,
+  XoError,
+} from '../core/errors';
 import type { CallOptions } from '../core/requestOptions';
 import { sleep } from '../core/retry';
 import { type DualSchema, parseResponse } from '../core/schema';
@@ -70,6 +75,28 @@ function refused(message: string, code?: string): XoError {
     ),
     false,
   );
+}
+
+/**
+ * The bridge's 404 for an account it has no user or wallet of yet: one that has never had a
+ * deposit address. Its lists of transfers are empty, not an error.
+ */
+const UNKNOWN_USER_CODES = new Set(['user_not_found', 'wallet_not_found']);
+
+/** `read`'s answer, or `undefined` when the bridge does not know the account yet. */
+async function noneIfUnknownUser<T>(read: Promise<T>): Promise<T | undefined> {
+  try {
+    return await read;
+  } catch (error) {
+    if (
+      error instanceof RequestRejectedError &&
+      error.status === 404 &&
+      UNKNOWN_USER_CODES.has(error.code)
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /** An answer from the bridge that the SDK will not send money on. */
@@ -499,26 +526,30 @@ export class FundsClient {
   }
 
   async #withdrawals(call?: CallOptions): Promise<BridgeTransfer[]> {
-    const raw = await this.#post(
-      '/v1/public/transfers/withdrawals',
-      WithdrawalsSchema,
-      { external_user_id: await this.#o.externalUserId() },
-      call,
+    const raw = await noneIfUnknownUser(
+      this.#post(
+        '/v1/public/transfers/withdrawals',
+        WithdrawalsSchema,
+        { external_user_id: await this.#o.externalUserId() },
+        call,
+      ),
     );
-    return raw.data.map(mapWithdrawal);
+    return raw === undefined ? [] : raw.data.map(mapWithdrawal);
   }
 
   async #deposits(call?: CallOptions): Promise<BridgeTransfer[]> {
-    const raw = await this.#post(
-      '/v1/public/direct_executions/query',
-      ExecutionsSchema,
-      {
-        external_user_id: await this.#o.externalUserId(),
-        action_type: 'deposit',
-      },
-      call,
+    const raw = await noneIfUnknownUser(
+      this.#post(
+        '/v1/public/direct_executions/query',
+        ExecutionsSchema,
+        {
+          external_user_id: await this.#o.externalUserId(),
+          action_type: 'deposit',
+        },
+        call,
+      ),
     );
-    return raw.data.map(mapExecution);
+    return raw === undefined ? [] : raw.data.map(mapExecution);
   }
 
   /** The account's deposits and withdrawals the bridge knows of, newest first. */

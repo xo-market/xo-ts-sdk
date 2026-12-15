@@ -18,8 +18,9 @@ export const EXECUTION_STATUSES = [
   'refunded',
 ] as const;
 
+// Display fields the SDK does not map: any of them may be null or left out.
 const iconUrls = (obj: ObjFactory) =>
-  z.array(obj({ url: z.string(), format: z.string() })).optional();
+  z.array(obj({ url: z.string(), format: z.string() })).nullish();
 
 export interface UnifoldWallet {
   id: string;
@@ -81,7 +82,7 @@ export interface UnifoldToken<C> {
   symbol: string;
   currency: string;
   name: string;
-  is_stablecoin?: boolean;
+  is_stablecoin?: boolean | null;
   chains: C[];
 }
 
@@ -98,10 +99,10 @@ const tokenFields = (obj: ObjFactory) => ({
   symbol: z.string(),
   currency: z.string(),
   name: z.string(),
-  icon_url: z.string().optional(),
+  icon_url: z.string().nullish(),
   icon_urls: iconUrls(obj),
-  is_stablecoin: z.boolean().optional(),
-  stablecoin_fiat_currency: z.string().optional(),
+  is_stablecoin: z.boolean().nullish(),
+  stablecoin_fiat_currency: z.string().nullish(),
 });
 
 const chainFields = (obj: ObjFactory) => ({
@@ -111,7 +112,7 @@ const chainFields = (obj: ObjFactory) => ({
   chain_type: z.string(),
   token_address: z.string(),
   decimals: z.number(),
-  icon_url: z.string().optional(),
+  icon_url: z.string().nullish(),
   icon_urls: iconUrls(obj),
 });
 
@@ -164,15 +165,15 @@ export interface UnifoldExecution {
   destination_transaction_hashes: string[];
   status: string;
   failure_reason: string | null;
-  destination_token_metadata?: { decimals?: number };
+  destination_token_metadata?: { decimals?: number | null } | null;
 }
 
 const tokenMetadata = (obj: ObjFactory) =>
   obj({
-    icon_url: z.string(),
+    icon_url: z.string().nullish(),
     icon_urls: iconUrls(obj),
-    decimals: z.number().optional(),
-  }).optional();
+    decimals: z.number().nullish(),
+  }).nullish();
 
 const execution = (obj: ObjFactory, enumOf: EnumFactory) =>
   obj({

@@ -1,8 +1,10 @@
+import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { TimeoutError } from '../../src/core/errors';
 import { EXTERNAL_ID, fundsRig, SENT_TX } from '../helpers/fundsRig';
 import { executionFixture, withdrawalFixture } from '../helpers/mockUnifold';
+import { TEST_UNIFOLD_URL } from '../helpers/testEnv';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -142,5 +144,53 @@ describe('waitForBridgeTransfer', () => {
     await expect(
       funds.waitForTransfer({ transferId: SENT_TX }, { timeoutMs: -1 }),
     ).rejects.toMatchObject({ code: 'invalid_input' });
+  });
+});
+
+describe('an account the bridge has never seen', () => {
+  // Mainnet, 2026-12-15: before an account's first deposit address, both list routes answer
+  // 404 with `error_type` user_not_found or wallet_not_found. That is no transfers, not an error.
+  const unknownUser = (base: string) => [
+    http.post(`${base}/direct_executions/query`, () =>
+      HttpResponse.json(
+        {
+          status_code: 404,
+          error_type: 'wallet_not_found',
+          message: 'Wallet not found',
+        },
+        { status: 404 },
+      ),
+    ),
+    http.post(`${base}/transfers/withdrawals`, () =>
+      HttpResponse.json(
+        {
+          status_code: 404,
+          error_type: 'user_not_found',
+          message: 'User not found',
+        },
+        { status: 404 },
+      ),
+    ),
+  ];
+
+  test('has no transfers, and a fresh withdrawal hash reads PENDING', async () => {
+    const { funds } = fundsRig(server);
+    server.use(...unknownUser(`${TEST_UNIFOLD_URL}/v1/public`));
+    expect(await funds.listTransfers()).toEqual([]);
+    expect((await funds.fetchTransfer({ transferId: SENT_TX })).status).toBe(
+      'PENDING',
+    );
+  });
+
+  test('any other 404 is still an error', async () => {
+    const { funds } = fundsRig(server);
+    server.use(
+      http.post(`${TEST_UNIFOLD_URL}/v1/public/transfers/withdrawals`, () =>
+        HttpResponse.json({ message: 'Cannot POST' }, { status: 404 }),
+      ),
+    );
+    await expect(
+      funds.listTransfers({ direction: 'withdraw' }),
+    ).rejects.toMatchObject({ status: 404 });
   });
 });

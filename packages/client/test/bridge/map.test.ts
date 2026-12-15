@@ -169,3 +169,41 @@ describe('transfers', () => {
     expect(mapExecution(row).receivedAmount).toBeNull();
   });
 });
+
+describe('the token lists as the live bridge sends them', () => {
+  // Mainnet, 2026-12-15: 19 tokens on the withdraw list (WETH, cbBTC…) are not stablecoins and
+  // carry `stablecoin_fiat_currency: null`; a token may leave out its icons or the flag too.
+  const loosened = (raw: Record<string, unknown>) => {
+    const { data } = raw as { data: Array<Record<string, unknown>> };
+    return {
+      data: data.map((token, i) =>
+        i === 0
+          ? {
+              ...token,
+              is_stablecoin: false,
+              stablecoin_fiat_currency: null,
+              icon_url: null,
+              icon_urls: null,
+            }
+          : token,
+      ),
+    };
+  };
+
+  test.each([true, false])(
+    'a token with null stablecoin fields and icons parses (strict: %s)',
+    (strict) => {
+      const schema = strict ? 'strict' : 'lenient';
+      expect(
+        SupportedDestinationTokensSchema[schema].safeParse(
+          loosened(destinationTokensFixture()),
+        ).success,
+      ).toBe(true);
+      expect(
+        SupportedDepositTokensSchema[schema].safeParse(
+          loosened(depositTokensFixture()),
+        ).success,
+      ).toBe(true);
+    },
+  );
+});
