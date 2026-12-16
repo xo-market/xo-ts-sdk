@@ -1712,9 +1712,11 @@ export interface SecureClient extends PublicClient {
    *
    * The accept is never sent twice. When it times out, its connection drops, or XO answers that
    * it is still placing the story, the quote is read for up to 60 s until the story is placed
-   * (it is returned) or not (`story_not_placed`). If that is still unknown, the error is
-   * `story_pending` with `mayHaveLanded: true` and the `quoteId`: read the quote with
-   * {@link fetchStoryQuote} before you place anything again.
+   * (it is returned) or cancelled (`story_not_placed`, `mayHaveLanded: false`). A `FAILED`
+   * story is read again, because XO can still find a fill after a failure
+   * (`FILL_AFTER_FAILURE`, returned as placed). If the state is still unknown, or still
+   * `FAILED`, when the 60 s end, the error is `story_pending` with `mayHaveLanded: true` and the
+   * `quoteId`: read the quote with {@link fetchStoryQuote} before you place anything again.
    *
    * @param request - The stake, and the legs or the pack. See {@link PlaceStoryRequest}.
    * @throws {PlaceStoryError} `invalid_input` for a request that is not valid,
@@ -1737,7 +1739,8 @@ export interface SecureClient extends PublicClient {
   /**
    * Gets the share link of one of the account's placed stories, made on the first call and the
    * same on later ones. Anyone can read the story with {@link fetchSharedStory}. Sent once.
-   * Needs an API key with `account:write`.
+   * Needs an API key with `account:write`. On mainnet `url` is `null` for now: the shared story
+   * page is not live there yet, and the `shareId` identifies the shared story.
    *
    * @param request - The `quoteId` of the story. See {@link ShareStoryRequest}.
    * @throws {ShareStoryError} `invalid_input` for a request that is not valid,

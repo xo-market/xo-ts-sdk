@@ -102,8 +102,11 @@ Two outcomes are not errors:
 - **The story was placed.** The result is `{ placed: true, story }`.
 
 The accept is sent once and never retried. If it times out or its connection drops, the SDK reads
-the quote for up to 60 seconds. If that cannot tell whether the story was placed, the error is
-`story_pending` with `mayHaveLanded: true` and the `quoteId`. Read `fetchStoryQuote({ quoteId })`
+the quote for up to 60 seconds. A `CANCELLED` story was not placed: the error is `story_not_placed`
+with `mayHaveLanded: false`. A `FAILED` story is read again, because XO can still find a fill after
+a failure (`FILL_AFTER_FAILURE`, returned as placed). If the 60 seconds cannot tell whether the
+story was placed, or it is still `FAILED`, the error is `story_pending` with `mayHaveLanded: true`
+and the `quoteId`. Read `fetchStoryQuote({ quoteId })`
 before you place anything again, or you may place the story twice. See [Errors](errors.md#stories)
 for every code.
 
@@ -126,8 +129,9 @@ console.log(`${boosts.left} boosted stories left today`);
 
 ## Share a story
 
-`shareStory` makes the link of a placed story, and returns the same one on later calls. Anyone can
-read the story with `fetchSharedStory`, with no key.
+`shareStory` makes the share id of a placed story, and returns the same one on later calls. Anyone
+can read the story with `fetchSharedStory`, with no key. On mainnet `url` is `null` for now: the
+shared story page is not live there yet, and the `shareId` identifies the shared story.
 
 <!-- snippet: docs/snippets/stories.ts#share -->
 ```ts

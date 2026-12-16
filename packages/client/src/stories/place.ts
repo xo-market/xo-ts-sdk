@@ -14,8 +14,9 @@
 // 5. One accept, never retried, with a timeout longer than the service's 25 s answer window.
 // 6. The accept's answer is the service's own record, not a story: the story is read from the
 //    quote. After a 2xx, a 202, a timeout, a lost connection or a 5xx, the quote is read until
-//    the story is placed or failed, for up to 60 s. Still unknown: `story_pending`, with
-//    `mayHaveLanded: true` and the quote id.
+//    the story is placed or cancelled, for up to 60 s. `FAILED` is not an end: the service can
+//    still find a fill after it (`FILL_AFTER_FAILURE`), so the reads go on. Still unknown, or
+//    still `FAILED`: `story_pending`, with `mayHaveLanded: true` and the quote id.
 //
 // The codes the Stories service answers with, as the backend relays them, reach the caller as
 // the `code` of a `RequestRejectedError` (`RateLimitError` for a 429), as sent. On the reads and
@@ -82,8 +83,14 @@ const PLACED_STATES: ReadonlySet<string> = new Set([
   'CLOSED',
   'REFUNDED',
 ]);
-/** The ledger states of a story that was not placed. */
-const NOT_PLACED_STATES: ReadonlySet<string> = new Set(['CANCELLED', 'FAILED']);
+/**
+ * The ledger states of a story that was not placed and never will be: the service moves a
+ * `CANCELLED` story nowhere. Not `FAILED`: the service can still move it to `FILL_AFTER_FAILURE`
+ * (a fill found after the failure path ran), so a `FAILED` story may yet be placed.
+ */
+const NOT_PLACED_STATES: ReadonlySet<string> = new Set(['CANCELLED']);
+/** A ledger state that may still turn into a filled one: the quote is read again. */
+const MAY_STILL_FILL_STATE = 'FAILED';
 
 /** `XOClobMarketManager.computeNextMarketIds`: the ids of the next market a creator makes. */
 export const MARKET_MANAGER_ABI = [
@@ -309,8 +316,9 @@ async function accept(
 }
 
 /**
- * Reads the quote until its story is placed (returned) or was not placed (`story_not_placed`),
- * for up to {@link SETTLE_BUDGET_MS}. Then `story_pending`, with `mayHaveLanded: true`.
+ * Reads the quote until its story is placed (returned) or cancelled (`story_not_placed`), for up
+ * to {@link SETTLE_BUDGET_MS}. A `FAILED` story is read again: it can still be filled. Then
+ * `story_pending`, with `mayHaveLanded: true`.
  */
 async function settle(
   ctx: ActionContext,
@@ -335,6 +343,7 @@ async function settleWithin(
 ): Promise<Story> {
   const deadline = Date.now() + SETTLE_BUDGET_MS;
   let last: unknown = acceptError;
+  let failed: { reason: string | null } | undefined;
   for (let first = true; ; first = false) {
     if (!first) {
       if (Date.now() + SETTLE_INTERVAL_MS > deadline) {
@@ -345,6 +354,8 @@ async function settleWithin(
     if (budget.aborted) {
       break;
     }
+    // The last read's state: a read that fails leaves it unknown.
+    failed = undefined;
     let quote: ReturnType<typeof toStoryQuote>;
     try {
       quote = toStoryQuote(
@@ -366,6 +377,10 @@ async function settleWithin(
       continue;
     }
     if (quote.story !== null) {
+      if (quote.state === MAY_STILL_FILL_STATE) {
+        failed = { reason: quote.failureReason };
+        continue;
+      }
       if (PLACED_STATES.has(quote.state)) {
         return quote.story;
       }
@@ -385,10 +400,14 @@ async function settleWithin(
       }
     }
   }
+  const known =
+    failed === undefined
+      ? 'its state is not known yet'
+      : `its state is still FAILED${failed.reason === null ? '' : ` (${failed.reason})`}, and XO can still find a fill after a failure`;
   throw withQuoteId(
     withLanded(
       new XoError(
-        'The story may have been placed, but its state is not known yet. Never place it again before you read it: fetchStoryQuote({ quoteId }) or listMyStories()',
+        `The story may have been placed, but ${known}. Never place it again before you read it: fetchStoryQuote({ quoteId }) or listMyStories()`,
         {
           code: 'story_pending',
           service: 'backend',

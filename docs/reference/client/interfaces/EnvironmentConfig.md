@@ -10,9 +10,10 @@ The typed configuration every client uses: URLs, chain id and contract addresses
 appUrl?: string;
 ```
 
-The XO website of this environment, for example `https://app.xo.market`: links the SDK
+The XO website of this environment, for example `https://app.example.com`: links the SDK
 hands out, such as a shared story's page, are on it. Optional: without it, such a link is
-`null`. [production](../variables/production.md) has one.
+`null`. [production](../variables/production.md) has none for now: the shared story page is not live on mainnet
+yet, so a mainnet share link is `null` and the share id identifies the shared story.
 
 ***
 

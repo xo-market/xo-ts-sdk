@@ -92,7 +92,6 @@ describe('production', () => {
       rpcUrl: 'https://rpc-mainnet-2.xo.market',
       siweDomain: 'beta.xo.market',
       siweUri: 'https://beta.xo.market',
-      appUrl: 'https://app.xo.market',
       contracts: CONTRACTS,
       kernelVersion: '0.3.1',
     });
@@ -429,8 +428,9 @@ describe('chainId, name and kernelVersion', () => {
 });
 
 describe('appUrl', () => {
-  test('mainnet links to app.xo.market', () => {
-    expect(production.appUrl).toBe('https://app.xo.market');
+  test('mainnet has none for now: the story share page is not live there yet', () => {
+    expect(production.appUrl).toBeUndefined();
+    expect('appUrl' in production).toBe(false);
   });
 
   test('optional: a custom config without it has none, one with it keeps it', () => {
