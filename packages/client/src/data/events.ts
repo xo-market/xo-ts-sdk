@@ -4,6 +4,8 @@ import {
   type CatalogEventListItem,
   type CatalogEventTree,
   type CatalogSubEventSummary,
+  CricketMatchFactsAnswerSchema,
+  type CricketMatchFactsWire,
   EventsPageSchema,
   EventTreeSchema,
   type ScopedMarketPlacement,
@@ -115,6 +117,28 @@ export class EventsApi {
         this.deps.get('events.subevents', SubEventsSchema, { params, call }),
       (raw) => raw.data,
     );
+  }
+
+  /**
+   * The latest scorecard snapshot of a cricket match
+   * (`GET /v1/events/:eventId/cricket-match-facts`): teams, toss, venue, lineups and each
+   * innings. A sub-event id resolves to its root event.
+   *
+   * @throws {UserInputError} At once, before any request, for an id that is not a UUID.
+   * @throws {RequestRejectedError} Status 404, when XO has no snapshot for the event: it is not
+   *   a cricket match, none has been taken yet, or there is no such event.
+   */
+  cricketMatchFacts(
+    eventId: string,
+    call?: CallOptions,
+  ): Promise<CricketMatchFactsWire> {
+    const params = { eventId: uuidSegment(eventId, 'eventId') };
+    return this.deps
+      .get('events.cricketMatchFacts', CricketMatchFactsAnswerSchema, {
+        params,
+        call,
+      })
+      .then(({ data }) => data);
   }
 }
 

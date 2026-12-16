@@ -705,6 +705,68 @@ export function listSeriesQuery(input: unknown): Query {
 }
 
 // ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+/** The sections `GET /search` answers, in its order. */
+export const SEARCH_SECTIONS = ['markets', 'convictions', 'profiles'] as const;
+/** A section of `GET /search`. */
+export type SearchSectionKey = (typeof SEARCH_SECTIONS)[number];
+/** The deepest page `GET /search` takes. */
+export const MAX_SEARCH_PAGE = 1000;
+/** The most rows a section of `GET /search` takes per page. */
+export const MAX_SEARCH_TAKE = 50;
+
+/** The text `GET /search` matches: trimmed, without one leading `@`, trimmed again. */
+export function searchText(q: string): string {
+  return q.trim().replace(/^@/, '').trim();
+}
+
+/** Whether `GET /search` takes `q`: 2 to 100 characters once it is {@link searchText}. */
+export function isSearchText(q: unknown): q is string {
+  if (typeof q !== 'string') {
+    return false;
+  }
+  const { length } = searchText(q);
+  return length >= 2 && length <= 100;
+}
+
+/** The query of `GET /search`. */
+export interface SearchParams {
+  /** 2 to 100 characters once trimmed and without one leading `@`. Required. */
+  q: string;
+  /** The sections to search; all three when left out. */
+  types?: SearchSectionKey[];
+  /** 1 to 1000; the same page of every section. */
+  page?: number;
+  /** 1 to 50 rows per section. */
+  take?: number;
+}
+
+export const SEARCH_SPEC = {
+  q: (value, name) => {
+    if (!isSearchText(value)) {
+      rule(
+        `${name} must be 2 to 100 characters once trimmed and without a leading @`,
+      );
+    }
+    return value;
+  },
+  types: field.list(field.oneOf(SEARCH_SECTIONS)),
+  page: field.int(1, MAX_SEARCH_PAGE),
+  take: field.int(1, MAX_SEARCH_TAKE),
+} satisfies Record<keyof SearchParams, Field>;
+
+/** `GET /search`. `q` is required. */
+export function searchQuery(input: unknown): Query {
+  const query = closedQuery('markets.search', input, SEARCH_SPEC);
+  if (query.q === undefined) {
+    throw new UserInputError('markets.search: q is required');
+  }
+  return query;
+}
+
+// ---------------------------------------------------------------------------
 // Pulse
 // ---------------------------------------------------------------------------
 

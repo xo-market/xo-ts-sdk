@@ -7,6 +7,7 @@ import type {
 } from '../actions/catalog';
 import * as catalog from '../actions/catalog';
 import type {
+  FetchCricketMatchFactsRequest,
   FetchEventRequest,
   FetchSeriesRequest,
   ListEventsRequest,
@@ -35,6 +36,7 @@ import type {
   FetchMarketTradabilityRequest,
   ListBrowseItemsRequest,
   ListMarketsRequest,
+  ListSearchResultsRequest,
   MarketTradability,
 } from '../actions/markets';
 import * as markets from '../actions/markets';
@@ -81,6 +83,7 @@ import type {
 } from '../models/account';
 import type { BrowseItem } from '../models/browse';
 import type { Category, CollateralToken, Subcategory } from '../models/catalog';
+import type { CricketMatchFacts } from '../models/cricket';
 import type { Event, Series } from '../models/event';
 import type { Market } from '../models/market';
 import type {
@@ -104,6 +107,7 @@ import type {
   UserRewards,
   UserRewardsEpoch,
 } from '../models/rewards';
+import type { SearchResult } from '../models/search';
 import { OrderbookClient } from '../orderbook/client';
 import { closedObject } from '../orderbook/internal';
 import type { TradingState } from '../orderbook/schemas';
@@ -152,8 +156,10 @@ export const publicActions = {
   fetchMarket: markets.fetchMarket,
   fetchMarketTradability: markets.fetchMarketTradability,
   listBrowseItems: markets.listBrowseItems,
+  listSearchResults: markets.listSearchResults,
   listEvents: events.listEvents,
   fetchEvent: events.fetchEvent,
+  fetchCricketMatchFacts: events.fetchCricketMatchFacts,
   listSubevents: events.listSubevents,
   listSeries: events.listSeries,
   fetchSeries: events.fetchSeries,
@@ -356,6 +362,34 @@ export interface PublicClient {
   ): Paginated<BrowseItem>;
 
   /**
+   * Searches XO for a text, a page at a time: the events and markets, the convictions and the
+   * user profiles that match it, as one list. A page holds up to `pageSize` results of each
+   * section, events and markets first, then convictions, then profiles, and has more while any
+   * section has. A market off the order book has `conditionId: null`. When nothing matches in
+   * markets or convictions for a text of 5 characters or more, the first page holds the closest
+   * live results there instead, with `suggested: true`. No credentials are sent.
+   *
+   * Nothing is requested until the list is read. A bad request or option throws at once.
+   *
+   * @param request - The `query`, and the `sections` and `pageSize`. See
+   *   {@link ListSearchResultsRequest}.
+   * @param options - Cancel, timeout and retries of each request.
+   * @throws {ListSearchResultsError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page of
+   *   this list, and the read errors when a page fails.
+   * @example
+   * const page = await client.listSearchResults({ query: 'bitcoin', pageSize: 5 }).firstPage();
+   * for (const result of page.items) {
+   *   if (result.kind === 'event') console.log(result.event.title, result.event.matchedMarkets.length);
+   *   if (result.kind === 'market') console.log(result.market.title, result.market.conditionId);
+   * }
+   */
+  listSearchResults(
+    request: ListSearchResultsRequest,
+    options?: RequestOptions,
+  ): Paginated<SearchResult>;
+
+  /**
    * Lists events, a page at a time: the events that are not sub-events of another. Reading the
    * list makes one request per page.
    *
@@ -401,6 +435,30 @@ export interface PublicClient {
     request: FetchEventRequest,
     options?: RequestOptions,
   ): Promise<Event>;
+
+  /**
+   * Reads the latest facts XO holds for a cricket match: the teams, toss, venue and format, the
+   * lineups, and the scorecard of each innings with its fall of wickets and extras. A figure not
+   * given yet is `null`; before the match starts the lineups and innings are empty. XO refreshes
+   * the facts while the match is played: read them again for the latest. No credentials are sent.
+   *
+   * @param request - The `eventId` of the match.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchCricketMatchFactsError} `invalid_input` for a request without a valid `eventId`,
+   *   `invalid_request_options` for bad options, and a 404 {@link RequestRejectedError} when XO has
+   *   no facts for the event: it is not a cricket match, none have come in yet, or there is no
+   *   such event.
+   * @example
+   * const facts = await client.fetchCricketMatchFacts({ eventId });
+   * console.log(facts.status, facts.teams.home.name, 'v', facts.teams.away.name);
+   * for (const innings of facts.innings) {
+   *   console.log(innings.label, innings.extras?.total);
+   * }
+   */
+  fetchCricketMatchFacts(
+    request: FetchCricketMatchFactsRequest,
+    options?: RequestOptions,
+  ): Promise<CricketMatchFacts>;
 
   /**
    * Lists the sub-events of an event, for example the first half of a match. Each is an event

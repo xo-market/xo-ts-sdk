@@ -50,12 +50,19 @@ export const routes = {
   'markets.feeConfig': get('/api/markets/fee-config/effective'),
   'markets.tradingStatus': get('/api/markets/clob/trading-status', 'shared'),
   'markets.pulseStats': get('/api/markets/pulse/stats'),
+  // Search: markets and events, convictions and profiles in one answer, each section paged on
+  // its own.
+  'markets.search': get('/api/search'),
   // Events
   'events.list': get('/api/v1/events'),
   'events.get': get('/api/v1/events/:eventId'),
   'events.bySlug': get('/api/v1/events/slug/:slug'),
   'events.markets': get('/api/v1/events/:eventId/markets'),
   'events.subevents': get('/api/v1/events/:eventId/subevents'),
+  // The latest scorecard snapshot of a cricket match; 404 when XO has none for the event.
+  'events.cricketMatchFacts': get(
+    '/api/v1/events/:eventId/cricket-match-facts',
+  ),
   // Series
   'series.list': get('/api/v1/series'),
   'series.get': get('/api/v1/series/:seriesId'),

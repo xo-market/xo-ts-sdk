@@ -9,6 +9,7 @@ import {
   vi,
 } from 'vitest';
 import { UserInputError } from '../../src/core/errors';
+import { CricketMatchFactsAnswerSchema } from '../../src/data/catalogSchemas';
 import { caught, dataRig, expectNoRequest, last } from '../helpers/dataRig';
 import {
   EVENT_COUNT,
@@ -19,6 +20,12 @@ import {
   SERIES_SLUG,
   SUB_EVENT_ID,
 } from '../helpers/mockBackendData';
+import {
+  CRICKET_EVENT_ID,
+  CRICKET_PLAYED_EVENT_ID,
+  cricketFactsFixture,
+  cricketPlayedFixture,
+} from '../helpers/mockSearchData';
 import { rejectedWith } from '../helpers/rejections';
 
 const server = setupServer();
@@ -331,5 +338,57 @@ describe('what the backend has been seen to send (live check)', () => {
       false,
       false,
     ]);
+  });
+});
+
+describe('events.cricketMatchFacts', () => {
+  test('GET /api/v1/events/:eventId/cricket-match-facts, no credentials; the live answer parses strictly, unwrapped', async () => {
+    const { client, backend } = dataRig(server, {
+      strict: true,
+      session: true,
+    });
+    const facts = await client.events.cricketMatchFacts(CRICKET_EVENT_ID);
+    const request = last(backend);
+    expect(request.path).toBe(
+      `/api/v1/events/${CRICKET_EVENT_ID}/cricket-match-facts`,
+    );
+    expect(request.query).toEqual({});
+    expect(request.authorization).toBeNull();
+    expect(facts).toEqual(cricketFactsFixture().data);
+  });
+
+  test('a match in play, with every field of the payload, parses strictly', async () => {
+    const { client } = dataRig(server, { strict: true });
+    const facts = await client.events.cricketMatchFacts(
+      CRICKET_PLAYED_EVENT_ID,
+    );
+    expect(facts).toEqual(cricketPlayedFixture().data);
+    expect(facts.innings[0]?.batting[0]?.runs).toBe('45');
+  });
+
+  test('strict parsing refuses a field it does not know; lenient keeps it', () => {
+    const odd = cricketFactsFixture() as { data: Record<string, unknown> };
+    odd.data.weather = 'sunny';
+    expect(() => CricketMatchFactsAnswerSchema.strict.parse(odd)).toThrow();
+    expect(
+      (
+        CricketMatchFactsAnswerSchema.lenient.parse(odd).data as never as {
+          weather: string;
+        }
+      ).weather,
+    ).toBe('sunny');
+  });
+
+  test('an event without facts is a 404; a bad id is refused before any request', async () => {
+    const { client, backend } = dataRig(server);
+    const missing = await caught(() =>
+      client.events.cricketMatchFacts(EVENT_ID),
+    );
+    expect(missing).toSatisfy(rejectedWith(404));
+    backend.requests.length = 0;
+    expect(() => client.events.cricketMatchFacts('not-a-uuid')).toThrow(
+      UserInputError,
+    );
+    expectNoRequest(backend);
   });
 });

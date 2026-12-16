@@ -17,6 +17,7 @@ import {
   type RequestOptions,
 } from '../core/requestOptions';
 import { type ListEventsParams, MAX_PAGE } from '../data/params';
+import { type CricketMatchFacts, toCricketMatchFacts } from '../models/cricket';
 import { type Event, type Series, toEvent, toSeries } from '../models/event';
 import {
   exactlyOne,
@@ -353,4 +354,60 @@ export async function fetchSeries(
       ? await ctx.data.series.get(input.id, call)
       : await ctx.data.series.bySlug(input.slug ?? '', call);
   return toSeries(raw);
+}
+
+// ---------------------------------------------------------------------------
+// fetchCricketMatchFacts
+// ---------------------------------------------------------------------------
+
+/** What {@link PublicClient.fetchCricketMatchFacts} takes. */
+export type FetchCricketMatchFactsRequest = {
+  /** The id of the cricket match's event, a UUID. A sub-event's id reads its event's facts. */
+  eventId: string;
+};
+
+const FetchCricketMatchFactsSchema = z.strictObject({
+  eventId: fields.uuid(),
+});
+
+/** The error union of {@link PublicClient.fetchCricketMatchFacts}. */
+export type FetchCricketMatchFactsError =
+  | UserInputError
+  | RequestRejectedError
+  | RateLimitError
+  | TimeoutError
+  | TransportError
+  | RequestAbortedError
+  | UnexpectedResponseError;
+/** The guard of {@link FetchCricketMatchFactsError}. */
+export const FetchCricketMatchFactsError = makeErrorGuard(
+  UserInputError,
+  RequestRejectedError,
+  RateLimitError,
+  TimeoutError,
+  TransportError,
+  RequestAbortedError,
+  UnexpectedResponseError,
+);
+
+/**
+ * Reads the latest facts XO holds for a cricket match: teams, toss, venue, lineups and the
+ * scorecard of each innings.
+ *
+ * The public documentation is on the `PublicClient` member of the same name.
+ */
+export async function fetchCricketMatchFacts(
+  ctx: ActionContext,
+  request: FetchCricketMatchFactsRequest,
+  options?: RequestOptions,
+): Promise<CricketMatchFacts> {
+  const input = parseInput(
+    'fetchCricketMatchFacts',
+    request,
+    FetchCricketMatchFactsSchema,
+  );
+  const call = parseRequestOptions(options);
+  return toCricketMatchFacts(
+    await ctx.data.events.cricketMatchFacts(input.eventId, call),
+  );
 }

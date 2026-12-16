@@ -4,7 +4,12 @@ import {
   MarketActivitiesPageSchema,
   type MarketActivity,
 } from './activitySchemas';
-import { type BrowseItem, BrowsePageSchema } from './catalogSchemas';
+import {
+  type BrowseItem,
+  BrowsePageSchema,
+  type SearchAnswer,
+  SearchAnswerSchema,
+} from './catalogSchemas';
 import type { DataDeps } from './internal';
 import { paged, singlePage } from './pages';
 import {
@@ -21,6 +26,8 @@ import {
   marketKeySegment,
   type PulseStatsParams,
   pulseStatsQuery,
+  type SearchParams,
+  searchQuery,
   slugSegment,
 } from './params';
 import {
@@ -266,5 +273,21 @@ export class MarketsApi {
       query: pulseStatsQuery(params),
       call,
     });
+  }
+
+  /**
+   * One page of a search (`GET /search`): markets and events, convictions and profiles that
+   * match `q`. Each section pages on its own with the same `page` and `take`, and says in
+   * `meta` whether it has a next page. A section left out of `types` comes back empty. When
+   * the markets or convictions section matches nothing for a text of 5 characters or more, its
+   * first page holds the closest live results instead, with `meta.suggested` set.
+   *
+   * @throws {UserInputError} At once, before any request: without a `q` of 2 to 100
+   *   characters (trimmed, without one leading `@`), or with a value outside the backend's
+   *   ranges (`page` 1 to 1000, `take` 1 to 50).
+   */
+  search(params: SearchParams, call?: CallOptions): Promise<SearchAnswer> {
+    const query = searchQuery(params);
+    return this.deps.get('markets.search', SearchAnswerSchema, { query, call });
   }
 }

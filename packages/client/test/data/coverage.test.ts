@@ -30,6 +30,7 @@ import {
   REWARD_MARKET,
   SCORED_EPOCH,
 } from '../helpers/mockRewardsData';
+import { CRICKET_EVENT_ID } from '../helpers/mockSearchData';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -79,6 +80,7 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/markets/clob/trading-status', 'shared'],
   ['GET', '/api/markets/contract/:contractAddress', 'public'],
   ['GET', '/api/markets/fee-config/effective', 'public'],
+  ['GET', '/api/markets/page-sections', 'public'],
   ['GET', '/api/markets/pulse/stats', 'public'],
   ['GET', '/api/markets/slug/:slug', 'public'],
   ['GET', '/api/pulse/markets', 'public'],
@@ -86,6 +88,7 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/pulse/markets/batch', 'public'],
   ['GET', '/api/pulse/twap/adapters/:adapterConfigId', 'public'],
   ['GET', '/api/pulse/twap/adapters/:adapterConfigId/points', 'public'],
+  ['GET', '/api/search', 'public'],
   ['GET', '/api/subcategories', 'public'],
   ['GET', '/api/subcategories/:id', 'public'],
   ['GET', '/api/subcategories/active', 'public'],
@@ -96,6 +99,7 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/v1/events/:eventId/activity', 'public'],
   ['GET', '/api/v1/events/:eventId/charts/points', 'public'],
   ['GET', '/api/v1/events/:eventId/comments', 'public'],
+  ['GET', '/api/v1/events/:eventId/cricket-match-facts', 'public'],
   ['POST', '/api/v1/events/:eventId/comments', 'frontend'],
   ['GET', '/api/v1/events/:eventId/leaderboard', 'public'],
   ['GET', '/api/v1/events/:eventId/leaderboard/me', 'shared'],
@@ -266,6 +270,8 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/users/me/referral2-stats', 'shared'],
   ['GET', '/api/users/me/referral2-stats/config', 'shared'],
   ['GET', '/api/users/me/referral2-stats/referred-users', 'shared'],
+  ['GET', '/api/users/me/referral2-stats/stories-usdc-payouts', 'shared'],
+  ['GET', '/api/users/me/referral2-stats/story-rewards', 'shared'],
   ['GET', '/api/users/me/referral2-stats/usdc-payouts', 'shared'],
   ['GET', '/api/users/me/requests', 'frontend'],
   ['POST', '/api/users/me/restore-username', 'frontend'],
@@ -424,6 +430,8 @@ async function callEverything(client: DataClient): Promise<void> {
   await client.settings.trading();
   await client.settings.updateTrading({ maxSlippagePct: { pulse: 5 } });
   await client.mfa.status();
+  await client.markets.search({ q: 'bitcoin' });
+  await client.events.cricketMatchFacts(CRICKET_EVENT_ID);
 }
 
 describe('coverage', () => {
@@ -531,8 +539,8 @@ describe('coverage', () => {
     const outside = coverage.skipped.filter((r) =>
       r.reason.endsWith(': another area, not part of the SDK yet'),
     );
-    // 41: the conviction report is frontend, so it is skipped as frontend-only.
-    expect(outside).toHaveLength(41);
+    // 43: the conviction report is frontend, so it is skipped as frontend-only.
+    expect(outside).toHaveLength(43);
     for (const entry of outside) {
       const row = REGISTRY.find(
         ([method, path]) => method === entry.method && path === entry.path,
@@ -639,6 +647,30 @@ describe('coverage', () => {
       (r) => r.method === 'POST' && r.path === '/api/waitlist/signup',
     );
     expect(entry?.reason).toBe('email waitlist signup: not part of the SDK');
+  });
+
+  test('search and cricket match facts are covered; the markets page sections and the Stories referral reads are skipped', () => {
+    const covered = new Set(coverage.covered.map((r) => key(r.method, r.path)));
+    for (const entry of [
+      'GET /api/search',
+      'GET /api/v1/events/:eventId/cricket-match-facts',
+    ]) {
+      expect(covered.has(entry), entry).toBe(true);
+    }
+    const reason = (method: string, path: string) =>
+      coverage.skipped.find((r) => r.method === method && r.path === path)
+        ?.reason;
+    expect(reason('GET', '/api/markets/page-sections')).toBe(
+      'web app layout: not part of the SDK',
+    );
+    for (const path of [
+      '/api/users/me/referral2-stats/stories-usdc-payouts',
+      '/api/users/me/referral2-stats/story-rewards',
+    ]) {
+      expect(reason('GET', path), path).toBe(
+        'referrals: another area, not part of the SDK yet',
+      );
+    }
   });
 
   test('every skipped route has a reason', () => {

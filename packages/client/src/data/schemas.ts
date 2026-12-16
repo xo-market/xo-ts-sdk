@@ -309,6 +309,21 @@ const convictionSeedSchema = (obj: ObjFactory, enumOf: EnumFactory) =>
 // Market
 // ---------------------------------------------------------------------------
 
+/** Every market status the backend sends today. */
+export const MARKET_STATUS_VALUES = [
+  'PENDING',
+  'ACTIVE',
+  'PAUSED',
+  'CANCELLED',
+  'RESOLVED',
+  'DISPUTED',
+  'CLOSED',
+  'DEFAULTED',
+  'UPDATE_REQUIRED',
+  'VOIDED',
+  'VOIDED_CLOSED',
+] as const;
+
 /** The market statuses of the backend; a status added later reads as its own string. */
 export type MarketStatus =
   | 'PENDING'

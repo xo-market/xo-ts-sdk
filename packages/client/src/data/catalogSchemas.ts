@@ -14,7 +14,9 @@ import {
   arrayOf,
   dataOf,
   decimalString,
+  MARKET_STATUS_VALUES,
   type Market,
+  type MarketStatus,
   marketSchema,
   pageOf,
 } from './schemas';
@@ -664,4 +666,307 @@ export const SubcategoriesPageSchema = defineSchema<SubcategoriesPage>((obj) =>
     hasNext: z.boolean(),
     hasPrev: z.boolean(),
   }),
+);
+
+// ---------------------------------------------------------------------------
+// Search (`GET /search`)
+// ---------------------------------------------------------------------------
+
+/** A line of an event row that matched the text. */
+export interface SearchMatchedLine {
+  /** The contract market id: a condition id for a market of the order book. */
+  id: string;
+  /** `null` while the line has no slug yet. */
+  slug: string | null;
+  title: string;
+  groupTitle: string | null;
+  eventSortOrder: number;
+  subEventSlug: string | null;
+  status: MarketStatus | null;
+}
+
+/** A row of the markets section: an event with its matching lines, or a market alone. */
+export interface SearchMarketRow {
+  kind: 'event' | 'market' | (string & {});
+  event?: { id: string; slug: string; title: string; imageUrl: string | null };
+  marketCount?: number;
+  matchedLineCount?: number;
+  matchedLines?: SearchMatchedLine[];
+  totalVolumeInUSD?: DecimalString;
+  /** Shared by every public line of the event, else `null`. */
+  status?: MarketStatus | null;
+  market?: {
+    /** The contract market id. */
+    id: string;
+    slug: string;
+    title: string;
+    status: MarketStatus | null;
+    imageUrl: string | null;
+    totalVolumeInUSD: DecimalString;
+  };
+}
+
+/** A row of the convictions section. */
+export interface SearchConvictionRow {
+  /** The conviction's event id. */
+  id: string;
+  slug: string;
+  title: string;
+  imageUrl: string | null;
+  /** The status of the market behind it. */
+  status: MarketStatus | null;
+  totalVolumeInUSD: DecimalString;
+  creator: { username: string; profilePictureUrl: string | null } | null;
+}
+
+/** A row of the profiles section. */
+export interface SearchProfileRow {
+  id: string;
+  username: string;
+  name: string | null;
+  profilePictureUrl: string | null;
+}
+
+/** The paging of one section. */
+export interface SearchSectionMeta {
+  page: number;
+  take: number;
+  hasNextPage: boolean;
+  /** The section matched nothing; its rows are the closest live results, on one page. */
+  suggested: boolean;
+}
+
+/** `GET /search`: the rows of each section, and the paging of each. */
+export interface SearchAnswer {
+  data: {
+    markets: SearchMarketRow[];
+    convictions: SearchConvictionRow[];
+    profiles: SearchProfileRow[];
+  };
+  meta: {
+    markets: SearchSectionMeta;
+    convictions: SearchSectionMeta;
+    profiles: SearchSectionMeta;
+  };
+}
+
+const searchSectionMetaSchema = (obj: ObjFactory) =>
+  obj({
+    page: z.number(),
+    take: z.number(),
+    hasNextPage: z.boolean(),
+    suggested: z.boolean(),
+  });
+
+export const SearchAnswerSchema = defineSchema<SearchAnswer>((obj, enumOf) => {
+  const status = enumOf(MARKET_STATUS_VALUES).nullable();
+  const meta = searchSectionMetaSchema(obj);
+  return obj({
+    data: obj({
+      markets: z.array(
+        obj({
+          kind: enumOf(['event', 'market']),
+          event: obj({
+            id: z.string(),
+            slug: z.string(),
+            title: z.string(),
+            imageUrl: z.string().nullable(),
+          }).optional(),
+          marketCount: z.number().optional(),
+          matchedLineCount: z.number().optional(),
+          matchedLines: z
+            .array(
+              obj({
+                id: z.string(),
+                slug: z.string().nullable(),
+                title: z.string(),
+                groupTitle: z.string().nullable(),
+                eventSortOrder: z.number(),
+                subEventSlug: z.string().nullable(),
+                status,
+              }),
+            )
+            .optional(),
+          totalVolumeInUSD: decimalString.optional(),
+          status: status.optional(),
+          market: obj({
+            id: z.string(),
+            slug: z.string(),
+            title: z.string(),
+            status,
+            imageUrl: z.string().nullable(),
+            totalVolumeInUSD: decimalString,
+          }).optional(),
+        }),
+      ),
+      convictions: z.array(
+        obj({
+          id: z.string(),
+          slug: z.string(),
+          title: z.string(),
+          imageUrl: z.string().nullable(),
+          status,
+          totalVolumeInUSD: decimalString,
+          creator: obj({
+            username: z.string(),
+            profilePictureUrl: z.string().nullable(),
+          }).nullable(),
+        }),
+      ),
+      profiles: z.array(
+        obj({
+          id: z.string(),
+          username: z.string(),
+          name: z.string().nullable(),
+          profilePictureUrl: z.string().nullable(),
+        }),
+      ),
+    }),
+    meta: obj({ markets: meta, convictions: meta, profiles: meta }),
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cricket match facts (`GET /v1/events/:eventId/cricket-match-facts`)
+// ---------------------------------------------------------------------------
+
+/** A team of the match. */
+export interface CricketSide {
+  id: string;
+  name: string;
+  logoUrl: string | null;
+}
+
+/** A batting or bowling row of a scorecard: the feed's figures, as text. */
+export interface CricketScorecardRowWire {
+  /** The player's id. */
+  id: string;
+  name: string;
+  type: string | null;
+  status: string | null;
+  runs: string | null;
+  balls: string | null;
+  fours: string | null;
+  sixes: string | null;
+  overs: string | null;
+  maidens: string | null;
+  wickets: string | null;
+  strikeRate: string | null;
+  economy: string | null;
+}
+
+/** One innings: its scorecard, its fall of wickets and its extras. */
+export interface CricketInningsWire {
+  id: string;
+  label: string;
+  teamId: string | null;
+  batting: CricketScorecardRowWire[];
+  bowling: CricketScorecardRowWire[];
+  wickets: Array<{
+    id: string;
+    score: string | null;
+    over: string | null;
+    bowler: string | null;
+    batter: string | null;
+  }>;
+  extras: {
+    runs: string | null;
+    text: string | null;
+    total: string | null;
+    overs: string | null;
+  } | null;
+}
+
+/** The latest snapshot of a cricket match, as the feed sent it. */
+export interface CricketMatchFactsWire {
+  type: string;
+  version: number;
+  eventId: string;
+  fixtureId: number;
+  provider: string;
+  updatedAt: string;
+  seq: number;
+  status: string | null;
+  note: string | null;
+  format: string | null;
+  competition: string | null;
+  venue: string | null;
+  toss: string | null;
+  playerOfMatch: string | null;
+  season: string | null;
+  round: string | null;
+  schedule: { startingAt: string | null };
+  teams: { home: CricketSide; away: CricketSide };
+  lineups: { home: string[]; away: string[] };
+  innings: CricketInningsWire[];
+  /** A player's full name to a portrait URL. Absent on older snapshots. */
+  playerImages?: Record<string, string>;
+}
+
+export const CricketMatchFactsAnswerSchema = dataOf<CricketMatchFactsWire>(
+  (obj) => {
+    const text = z.string().nullable();
+    const side = obj({ id: z.string(), name: z.string(), logoUrl: text });
+    const row = obj({
+      id: z.string(),
+      name: z.string(),
+      type: text,
+      status: text,
+      runs: text,
+      balls: text,
+      fours: text,
+      sixes: text,
+      overs: text,
+      maidens: text,
+      wickets: text,
+      strikeRate: text,
+      economy: text,
+    });
+    return obj({
+      type: z.string(),
+      version: z.number(),
+      eventId: z.string(),
+      fixtureId: z.number(),
+      provider: z.string(),
+      updatedAt: timestamp,
+      seq: z.number(),
+      status: text,
+      note: text,
+      format: text,
+      competition: text,
+      venue: text,
+      toss: text,
+      playerOfMatch: text,
+      season: text,
+      round: text,
+      schedule: obj({ startingAt: timestamp.nullable() }),
+      teams: obj({ home: side, away: side }),
+      lineups: obj({ home: z.array(z.string()), away: z.array(z.string()) }),
+      innings: z.array(
+        obj({
+          id: z.string(),
+          label: z.string(),
+          teamId: text,
+          batting: z.array(row),
+          bowling: z.array(row),
+          wickets: z.array(
+            obj({
+              id: z.string(),
+              score: text,
+              over: text,
+              bowler: text,
+              batter: text,
+            }),
+          ),
+          extras: obj({
+            runs: text,
+            text,
+            total: text,
+            overs: text,
+          }).nullable(),
+        }),
+      ),
+      playerImages: z.record(z.string(), z.string()).optional(),
+    });
+  },
 );

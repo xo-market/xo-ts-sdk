@@ -18,6 +18,7 @@ import {
   UserInputError,
 } from '../../src/core/errors';
 import type { DecimalString, RawUnitsString } from '../../src/core/types';
+import { SearchAnswerSchema } from '../../src/data/catalogSchemas';
 import {
   API_KEY,
   calls,
@@ -37,6 +38,7 @@ import {
   STANDARD_MARKET_IDS,
   slugOf,
 } from '../helpers/mockBackendData';
+import { SEARCH_QUERY, searchAnswerFixture } from '../helpers/mockSearchData';
 import { rejectedWith } from '../helpers/rejections';
 
 const server = setupServer();
@@ -911,5 +913,89 @@ describe('response checking', () => {
     const error = await caught(() => client.markets.get(1));
     expect(error).toBeInstanceOf(UnexpectedResponseError);
     expect((error as Error).message).toContain('/api/markets/1');
+  });
+});
+
+describe('markets.search', () => {
+  test('GET /api/search with q and nothing else by default, no credentials; a live answer parses strictly', async () => {
+    const { client, backend } = dataRig(server, {
+      strict: true,
+      session: true,
+    });
+    const answer = await client.markets.search({ q: SEARCH_QUERY });
+    const request = last(backend);
+    expect(request.path).toBe('/api/search');
+    expect(request.query).toEqual({ q: SEARCH_QUERY });
+    expect(request.authorization).toBeNull();
+    expect(answer.data.markets.map((row) => row.kind)).toEqual([
+      'event',
+      'market',
+    ]);
+    expect(answer.data.convictions).toHaveLength(2);
+    expect(answer.data.profiles).toHaveLength(5);
+    expect(answer.meta.profiles).toEqual({
+      page: 1,
+      take: 12,
+      hasNextPage: false,
+      suggested: false,
+    });
+    expect(SearchAnswerSchema.strict.parse(searchAnswerFixture())).toEqual(
+      searchAnswerFixture(),
+    );
+  });
+
+  test('sends types, page and take; types as a comma-separated list', async () => {
+    const { client, backend } = dataRig(server, { strict: true });
+    const answer = await client.markets.search({
+      q: SEARCH_QUERY,
+      types: ['profiles', 'markets'],
+      page: 2,
+      take: 2,
+    });
+    expect(last(backend).query).toEqual({
+      q: SEARCH_QUERY,
+      types: 'profiles,markets',
+      page: '2',
+      take: '2',
+    });
+    expect(answer.data.convictions).toEqual([]);
+    expect(answer.meta.profiles.hasNextPage).toBe(true);
+  });
+
+  test('refuses what the backend refuses, before any request', () => {
+    const { client, backend } = dataRig(server);
+    for (const bad of [
+      {},
+      { q: 'a' },
+      { q: '  @b ' },
+      { q: 'x'.repeat(101) },
+      { q: SEARCH_QUERY, types: ['events'] },
+      { q: SEARCH_QUERY, page: 1001 },
+      { q: SEARCH_QUERY, take: 51 },
+      { q: SEARCH_QUERY, take: 0 },
+      { q: SEARCH_QUERY, sortBy: 'volume' },
+    ]) {
+      expect(
+        () => client.markets.search(bad as never),
+        JSON.stringify(bad),
+      ).toThrow(UserInputError);
+    }
+    expectNoRequest(backend);
+  });
+
+  test('strict parsing refuses a kind or a status it does not know; lenient keeps them', () => {
+    const odd = searchAnswerFixture() as {
+      data: { markets: Array<Record<string, unknown>> };
+    };
+    odd.data.markets.push({ kind: 'parlay' });
+    expect(() => SearchAnswerSchema.strict.parse(odd)).toThrow();
+    expect(SearchAnswerSchema.lenient.parse(odd).data.markets[2]?.kind).toBe(
+      'parlay',
+    );
+    const status = searchAnswerFixture() as {
+      data: { convictions: Array<Record<string, unknown>> };
+    };
+    (status.data.convictions[0] as Record<string, unknown>).status = 'FROZEN';
+    expect(() => SearchAnswerSchema.strict.parse(status)).toThrow();
   });
 });

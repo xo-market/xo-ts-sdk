@@ -72,6 +72,8 @@ export {
   type ListSubcategoriesRequest,
 } from './actions/catalog';
 export {
+  FetchCricketMatchFactsError,
+  type FetchCricketMatchFactsRequest,
   FetchEventError,
   type FetchEventRequest,
   FetchSeriesError,
@@ -92,6 +94,8 @@ export {
   type ListBrowseItemsRequest,
   ListMarketsError,
   type ListMarketsRequest,
+  ListSearchResultsError,
+  type ListSearchResultsRequest,
   type MarketTradability,
 } from './actions/markets';
 export type { TradableReason } from './markets/resolve';
@@ -101,6 +105,14 @@ export type {
   CollateralToken,
   Subcategory,
 } from './models/catalog';
+export type {
+  CricketExtras,
+  CricketInnings,
+  CricketMatchFacts,
+  CricketScorecardRow,
+  CricketTeam,
+  CricketWicket,
+} from './models/cricket';
 export type {
   Event,
   EventCreator,
@@ -125,6 +137,15 @@ export type {
   MarketTrading,
 } from './models/market';
 export type { PulseMarket, PulseStats, PulseStatus } from './models/pulse';
+export type {
+  SearchConviction,
+  SearchEvent,
+  SearchEventMarket,
+  SearchMarket,
+  SearchProfile,
+  SearchResult,
+  SearchSection,
+} from './models/search';
 
 // ---------------------------------------------------------------------------
 // Order books, prices and trades

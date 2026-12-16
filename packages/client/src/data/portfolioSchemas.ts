@@ -23,24 +23,15 @@ import {
 } from '../core/schema';
 import type { DecimalString, RawUnitsString } from '../core/types';
 import { type EventPlacement, eventPlacementSchema } from './catalogSchemas';
-import { decimalString, type MarketStatus, pageOf, rawUnits } from './schemas';
+import {
+  decimalString,
+  MARKET_STATUS_VALUES,
+  type MarketStatus,
+  pageOf,
+  rawUnits,
+} from './schemas';
 
 const timestamp = z.string();
-
-/** Every market status the backend sends today. */
-export const MARKET_STATUS_VALUES = [
-  'PENDING',
-  'ACTIVE',
-  'PAUSED',
-  'CANCELLED',
-  'RESOLVED',
-  'DISPUTED',
-  'CLOSED',
-  'DEFAULTED',
-  'UPDATE_REQUIRED',
-  'VOIDED',
-  'VOIDED_CLOSED',
-] as const;
 
 // ---------------------------------------------------------------------------
 // Portfolio

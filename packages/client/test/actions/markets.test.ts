@@ -14,6 +14,7 @@ import {
   fetchMarketTradability,
   listBrowseItems,
   listMarkets,
+  listSearchResults,
 } from '../../src/actions/markets';
 import { Clock } from '../../src/core/clock';
 import {
@@ -40,6 +41,8 @@ import {
   slugOf,
 } from '../helpers/mockBackendData';
 import { gatewayError, tickToClobPrice } from '../helpers/mockMarketData';
+import { SEARCH_QUERY, SUGGESTED_QUERY } from '../helpers/mockSearchData';
+import { wireStyleKeys } from '../helpers/modelKeys';
 import { rejectedWith } from '../helpers/rejections';
 
 const server = setupServer();
@@ -1231,5 +1234,217 @@ describe('listBrowseItems', () => {
     const spy = vi.spyOn(r.transport, 'request');
     await listBrowseItems(r.ctx, {}, { retries: 0, timeout: 777 }).firstPage();
     expect(spy.mock.calls[0]?.[0].call).toEqual({ timeoutMs: 777, retries: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// listSearchResults
+// ---------------------------------------------------------------------------
+
+describe('listSearchResults', () => {
+  test('one request per page across the three sections; each row a SearchResult, no credentials', async () => {
+    const r = actionRig(server, { session: true });
+    const page = await listSearchResults(r.ctx, {
+      query: SEARCH_QUERY,
+    }).firstPage();
+    expect(backendCalls(r)).toEqual(['GET /api/search']);
+    expect(r.backend.requests[0]?.query).toEqual({
+      q: SEARCH_QUERY,
+      page: '1',
+    });
+    expect(r.backend.requests[0]?.authorization).toBeNull();
+    expect(page.items.map((item) => item.kind)).toEqual([
+      'event',
+      'market',
+      'conviction',
+      'conviction',
+      'profile',
+      'profile',
+      'profile',
+      'profile',
+      'profile',
+    ]);
+    expect(page.hasMore).toBe(false);
+    expect(page.items[0]).toEqual({
+      kind: 'event',
+      suggested: false,
+      event: {
+        id: '5c726ffa-5c58-47fb-a65e-9e0732b0550e',
+        slug: 'indiana-pacers-vs-golden-state-warriors-519888',
+        title: 'Indiana Pacers vs. Golden State Warriors',
+        image:
+          'https://market-images-623756711122.s3.eu-west-1.amazonaws.com/4181d9b8-5797-48b5-8647-7ee99acc5ba2.png',
+        status: 'ACTIVE',
+        volume: '0.00',
+        marketCount: 1,
+        matchedMarketCount: 1,
+        matchedMarkets: [
+          {
+            conditionId:
+              '0xd7b4c198399dd2e7b31a973f96e28d4f19989b7a8cef171951d40856c857b45c',
+            slug: 'indiana-pacers-vs-golden-state-warriors-6570',
+            title: 'Indiana Pacers vs. Golden State Warriors',
+            groupTitle: 'Indiana Pacers vs. Golden State Warriors',
+            sortOrder: 0,
+            subeventSlug: 'game-winner',
+            status: 'ACTIVE',
+          },
+        ],
+      },
+    });
+    // A market off the order book has no condition id.
+    expect(page.items[1]).toEqual({
+      kind: 'market',
+      suggested: false,
+      market: {
+        conditionId: null,
+        slug: 'will-bitcoin-to-cross-100000-usd-again-in-2026-9336',
+        title: 'Will Bitcoin to cross $100,000 USD again in 2026?',
+        image:
+          'https://storage.googleapis.com/market-image-mainnet/8ae1e86a-73d1-415c-b1f5-71669d753e40.png',
+        status: 'ACTIVE',
+        volume: '30636.95',
+      },
+    });
+    expect(page.items[2]).toMatchObject({
+      kind: 'conviction',
+      conviction: {
+        id: 'c3e94a12-d593-4626-ba19-08f79dd87604',
+        volume: '265.25',
+        creator: {
+          username: 'AliHabbabeh',
+          profileImage:
+            'https://pbs.twimg.com/profile_images/1918928733274009600/Zxzwo-l-_normal.jpg',
+        },
+      },
+    });
+    expect(page.items[3]).toMatchObject({
+      kind: 'conviction',
+      conviction: { creator: null },
+    });
+    expect(page.items[4]).toEqual({
+      kind: 'profile',
+      suggested: false,
+      profile: {
+        id: '3487',
+        username: 'BitcoinXinc',
+        name: null,
+        profileImage:
+          'https://pbs.twimg.com/profile_images/1291988131281899520/yn3UZqf3_normal.jpg',
+      },
+    });
+    expect(wireStyleKeys(page.items)).toEqual([]);
+  });
+
+  test('pageSize is per section; a page has more while any section has; from() resumes', async () => {
+    const r = actionRig(server);
+    const list = listSearchResults(r.ctx, {
+      query: SEARCH_QUERY,
+      sections: ['profiles', 'convictions'],
+      pageSize: 2,
+    });
+    const pages = [];
+    for await (const page of list) {
+      pages.push(page.items.map((item) => item.kind));
+    }
+    expect(pages).toEqual([
+      ['conviction', 'conviction', 'profile', 'profile'],
+      ['profile', 'profile'],
+      ['profile'],
+    ]);
+    expect(r.backend.requests.map((request) => request.query)).toEqual([
+      { q: SEARCH_QUERY, types: 'profiles,convictions', page: '1', take: '2' },
+      { q: SEARCH_QUERY, types: 'profiles,convictions', page: '2', take: '2' },
+      { q: SEARCH_QUERY, types: 'profiles,convictions', page: '3', take: '2' },
+    ]);
+    const first = await list.firstPage();
+    const second = await list.from(first.nextCursor).firstPage();
+    expect(second.items.map((item) => item.kind)).toEqual([
+      'profile',
+      'profile',
+    ]);
+  });
+
+  test('a query that matches nothing: closest results, marked suggested, on one page', async () => {
+    const r = actionRig(server);
+    const page = await listSearchResults(r.ctx, {
+      query: SUGGESTED_QUERY,
+    }).firstPage();
+    expect(page.items).toEqual([
+      expect.objectContaining({ kind: 'market', suggested: true }),
+    ]);
+    expect(page.hasMore).toBe(false);
+    const none = await listSearchResults(r.ctx, {
+      query: 'nothing here',
+    }).firstPage();
+    expect(none).toEqual({ items: [], hasMore: false });
+  });
+
+  test('a market row of a kind added later is left out, in lenient mode', async () => {
+    const r = actionRig(server, { strict: false });
+    r.backend.override = (request) =>
+      request.path === '/api/search'
+        ? HttpResponse.json({
+            data: {
+              markets: [{ kind: 'parlay', parlay: {} }],
+              convictions: [],
+              profiles: [],
+            },
+            meta: {
+              markets: {
+                page: 1,
+                take: 12,
+                hasNextPage: false,
+                suggested: false,
+              },
+              convictions: {
+                page: 1,
+                take: 12,
+                hasNextPage: false,
+                suggested: false,
+              },
+              profiles: {
+                page: 1,
+                take: 12,
+                hasNextPage: false,
+                suggested: false,
+              },
+            },
+          })
+        : undefined;
+    const page = await listSearchResults(r.ctx, {
+      query: 'parlays',
+    }).firstPage();
+    expect(page.items).toEqual([]);
+  });
+
+  test('a request the backend would refuse: invalid_input, nothing sent', async () => {
+    const r = actionRig(server);
+    for (const bad of [
+      undefined,
+      {},
+      { query: '' },
+      { query: ' a ' },
+      { query: '@b' },
+      { query: 'x'.repeat(101) },
+      { query: 'ok', sections: [] },
+      { query: 'ok', sections: ['events'] },
+      { query: 'ok', sections: ['profiles', 'profiles'] },
+      { query: 'ok', pageSize: 51 },
+      { query: 'ok', pageSize: 0 },
+      { query: 'ok', page: 2 },
+    ]) {
+      const error = await caught(() =>
+        listSearchResults(r.ctx, bad as never).firstPage(),
+      );
+      expect(error, JSON.stringify(bad)).toBeInstanceOf(UserInputError);
+      expect((error as UserInputError).code).toBe('invalid_input');
+    }
+    expect(r.backend.requests).toEqual([]);
+    // Up to 100 characters once trimmed and without its leading `@`.
+    await listSearchResults(r.ctx, {
+      query: ` @${'x'.repeat(100)} `,
+    }).firstPage();
+    expect(r.backend.requests).toHaveLength(1);
   });
 });
