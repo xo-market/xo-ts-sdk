@@ -135,6 +135,7 @@ describe('fields the backend added after 0.5.0', () => {
       feeAmount: '0',
       costBasis: '1439998',
       settledStake: '5.439996',
+      settledHeldStake: '4.090908',
       settledPayout: null,
       settledSharesBought: '204.281998',
       exitedBeforeSettlement: false,
