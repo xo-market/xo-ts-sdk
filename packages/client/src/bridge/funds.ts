@@ -116,6 +116,8 @@ export interface SendInto {
   blockNumber: bigint;
   logIndex: number;
   amount: bigint;
+  /** The XO transaction of the send; absent when the node did not say. */
+  transactionHash?: Hex;
 }
 
 /**
@@ -587,10 +589,132 @@ export class FundsClient {
     );
   }
 
+  /**
+   * The account's withdrawals, each under the XO transaction that funded it, the id
+   * {@link withdraw} returned. The bridge records only its own sweep out of the withdraw
+   * address, so each sweep is paired with the send into that address it moved on (see
+   * {@link #fundingSends}). A sweep no send can be found for keeps the bridge's id.
+   */
   async #withdrawals(call?: CallOptions): Promise<BridgeTransfer[]> {
-    return (await this.#transfers('withdraw', call)).withdrawals.map(
-      mapWithdrawal,
+    const { withdrawals, executions } = await this.#transfers('withdraw', call);
+    const funding = await this.#fundingSends(executions);
+    return withdrawals.map((raw) => {
+      const transfer = mapWithdrawal(raw);
+      const sweep = transfer.source.transactionHash?.toLowerCase();
+      const sent = sweep === undefined ? undefined : funding.get(sweep);
+      return sent === undefined
+        ? transfer
+        : {
+            ...transfer,
+            transferId: sent,
+            source: { ...transfer.source, transactionHash: sent },
+          };
+    });
+  }
+
+  /**
+   * The XO send each sweep of `executions` moved on, by sweep hash (lower case). Per withdraw
+   * address, sends and sweeps of the same amount are paired in chain order, as
+   * {@link #executionOf} pairs them: each sweep takes the oldest send of its amount not yet
+   * swept, mined before it. Sends are read in the {@link SEND_WINDOW_BLOCKS} before each sweep.
+   */
+  async #fundingSends(executions: WireExecution[]): Promise<Map<string, Hex>> {
+    const chainId = String(this.#o.env.chainId);
+    const byWallet = new Map<
+      string,
+      { to: Address; sweeps: WireExecution[] }
+    >();
+    for (const e of executions) {
+      const wallet = e.deposit_wallet?.address;
+      if (
+        wallet === undefined ||
+        !isAddress(wallet, { strict: false }) ||
+        e.source_chain_id !== chainId ||
+        !TX_HASH_PATTERN.test(e.transaction_hash)
+      ) {
+        continue;
+      }
+      const key = wallet.toLowerCase();
+      const group = byWallet.get(key) ?? { to: wallet as Address, sweeps: [] };
+      group.sweeps.push(e);
+      byWallet.set(key, group);
+    }
+    const funding = new Map<string, Hex>();
+    await Promise.all(
+      [...byWallet.values()].map(async ({ to, sweeps }) => {
+        const mined = (
+          await Promise.all(
+            sweeps.map(async (e) => ({
+              e,
+              block: await this.#o.blockOf(e.transaction_hash as Hex),
+            })),
+          )
+        )
+          .filter(
+            (s): s is { e: WireExecution; block: bigint } =>
+              s.block !== undefined,
+          )
+          .sort((a, b) => (a.block < b.block ? -1 : a.block > b.block ? 1 : 0));
+        if (mined.length === 0) {
+          return;
+        }
+        // The blocks to read: the window before each sweep, merged where they overlap, each
+        // range at most one window long (the node caps a log query's span).
+        const ranges: Array<[bigint, bigint]> = [];
+        for (const { block } of mined) {
+          const from =
+            block > SEND_WINDOW_BLOCKS ? block - SEND_WINDOW_BLOCKS : 0n;
+          const last = ranges[ranges.length - 1];
+          if (last !== undefined && from <= last[1]) {
+            last[1] = block;
+          } else {
+            ranges.push([from, block]);
+          }
+        }
+        const chunks = ranges.flatMap(([from, toBlock]) => {
+          const out: Array<[bigint, bigint]> = [];
+          for (
+            let start = from;
+            start <= toBlock;
+            start += SEND_WINDOW_BLOCKS + 1n
+          ) {
+            const end = start + SEND_WINDOW_BLOCKS;
+            out.push([start, end < toBlock ? end : toBlock]);
+          }
+          return out;
+        });
+        const sends = (
+          await Promise.all(
+            chunks.map(([from, toBlock]) => this.#o.sendsTo(to, from, toBlock)),
+          )
+        )
+          .flat()
+          .sort((a, b) =>
+            a.blockNumber !== b.blockNumber
+              ? a.blockNumber < b.blockNumber
+                ? -1
+                : 1
+              : a.logIndex - b.logIndex,
+          );
+        const used = new Set<SendInto>();
+        for (const { e, block } of mined) {
+          const send = sends.find(
+            (s) =>
+              !used.has(s) &&
+              s.blockNumber < block &&
+              s.amount.toString() === e.source_amount_base_unit,
+          );
+          if (send === undefined) {
+            continue;
+          }
+          used.add(send);
+          if (send.transactionHash !== undefined) {
+            funding.set(e.transaction_hash.toLowerCase(), send.transactionHash);
+          }
+        }
+      }),
     );
+    return funding;
   }
 
   /**

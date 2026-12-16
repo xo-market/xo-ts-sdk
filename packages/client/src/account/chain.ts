@@ -129,6 +129,8 @@ export interface TokenTransfer {
   amount: bigint;
   blockNumber: bigint;
   logIndex: number;
+  /** The transaction it is in; absent for a log the node returns without one. */
+  transactionHash?: Hex;
 }
 
 /** What {@link ChainReader.getTokenTransfers} reads from one transaction. */
@@ -150,6 +152,7 @@ function tokenTransfersOf(
       amount: l.args.value,
       blockNumber: l.blockNumber ?? 0n,
       logIndex: l.logIndex ?? 0,
+      ...(l.transactionHash ? { transactionHash: l.transactionHash } : {}),
     }));
 }
 
