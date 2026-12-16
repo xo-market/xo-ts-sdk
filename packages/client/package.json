@@ -1,6 +1,6 @@
 {
   "name": "@xomarket/client",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "TypeScript SDK for XO Market",
   "license": "MIT",
   "keywords": [
