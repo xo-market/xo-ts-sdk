@@ -65,15 +65,15 @@ const MIN_SCRUB_CHARS = 8;
  * announced anyway.
  */
 const RECONNECT_ANSWER_TIMEOUT_MS = 5_000;
+/** The gateway's answer when the subscribe/unsubscribe bucket is empty. */
+const SUBSCRIPTION_RATE_LIMIT = /^subscription rate limit exceeded\b/i;
+/** How long the bucket needs to refill (10 a second) before the subscription is sent again. */
+const SUBSCRIPTION_RATE_LIMIT_WAIT_MS = 1_000;
 /**
  * The gateway's refusals of user-channel credentials, told apart
  * from its other refusals of the auth frame ("user channel subscribe failed: engine
  * unavailable", the subscription limit), which are not about the credentials.
  */
-/** The gateway's answer when the subscribe/unsubscribe bucket is empty. */
-const SUBSCRIPTION_RATE_LIMIT = /^subscription rate limit exceeded\b/i;
-/** How long the bucket needs to refill (10 a second) before the subscription is sent again. */
-const SUBSCRIPTION_RATE_LIMIT_WAIT_MS = 1_000;
 const CREDENTIAL_REFUSAL = /^user channel auth\b/;
 /** How many credential values (three per set) a user channel keeps scrubbing after a rotation. */
 const MAX_SCRUBBED_VALUES = 9;
