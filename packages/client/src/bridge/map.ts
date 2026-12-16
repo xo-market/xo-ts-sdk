@@ -1,4 +1,4 @@
-// Turns Unifold's answers (wire.ts) into the SDK's models (models/funds.ts).
+// Turns the bridge's answers (wire.ts) into the SDK's models (models/funds.ts).
 import { formatUnits } from 'viem';
 import type { DecimalString } from '../core/types';
 import type {
@@ -10,11 +10,11 @@ import type {
   ChainFamily,
 } from '../models/funds';
 import type {
-  UnifoldDepositChain,
-  UnifoldDestinationChain,
-  UnifoldExecution,
-  UnifoldToken,
-  UnifoldWithdrawal,
+  WireDepositChain,
+  WireDestinationChain,
+  WireExecution,
+  WireToken,
+  WireWithdrawal,
 } from './wire';
 
 const STATUS: Record<string, BridgeTransferStatus> = {
@@ -27,7 +27,7 @@ const STATUS: Record<string, BridgeTransferStatus> = {
 };
 
 /**
- * Unifold's execution status as the SDK's. A status Unifold adds later reads `PENDING`, never
+ * The bridge's execution status as the SDK's. A status the bridge adds later reads `PENDING`, never
  * final: the strict schema is what rejects it in contract tests.
  */
 export function mapExecutionStatus(raw: string): BridgeTransferStatus {
@@ -39,12 +39,12 @@ export function isFinal(status: BridgeTransferStatus): boolean {
   return status === 'COMPLETE' || status === 'FAILED' || status === 'REFUNDED';
 }
 
-/** Unifold's `chain_type` as a chain family: `ethereum` is `evm`, the rest keep their name. */
+/** The bridge's `chain_type` as a chain family: `ethereum` is `evm`, the rest keep their name. */
 export function mapChainType(raw: string): ChainFamily {
   return raw === 'ethereum' ? 'evm' : raw;
 }
 
-/** The chain type Unifold expects for a family. */
+/** The chain type the bridge expects for a family. */
 export function chainTypeOf(family: ChainFamily): string {
   return family === 'evm' ? 'ethereum' : family;
 }
@@ -87,8 +87,8 @@ export function parseAssetId(
 }
 
 function assetOf(
-  token: UnifoldToken<unknown>,
-  chain: UnifoldDestinationChain,
+  token: WireToken<unknown>,
+  chain: WireDestinationChain,
   minimumUsd: DecimalString | null,
   estimatedSeconds: number | null,
 ): BridgeAsset {
@@ -109,7 +109,7 @@ function assetOf(
 
 /** What can be deposited: one asset per token and chain, XO's own chain left out. */
 export function depositAssetsOf(
-  raw: { data: UnifoldToken<UnifoldDepositChain>[] },
+  raw: { data: WireToken<WireDepositChain>[] },
   xoChainId: number,
 ): BridgeAsset[] {
   return raw.data.flatMap((token) =>
@@ -128,7 +128,7 @@ export function depositAssetsOf(
 
 /** Where a withdrawal can go: one asset per token and chain. */
 export function withdrawAssetsOf(raw: {
-  data: UnifoldToken<UnifoldDestinationChain>[];
+  data: WireToken<WireDestinationChain>[];
 }): BridgeAsset[] {
   return raw.data.flatMap((token) =>
     token.chains.map((chain) => assetOf(token, chain, null, null)),
@@ -153,7 +153,7 @@ function decimalOf(
 
 /** An execution, from `direct_executions/query`: a deposit, or a withdrawal's onward leg. */
 export function mapExecution(
-  raw: UnifoldExecution,
+  raw: WireExecution,
   direction: BridgeDirection = 'deposit',
 ): BridgeTransfer {
   const delivered = raw.destination_transaction_hashes ?? [];
@@ -187,7 +187,7 @@ export function mapExecution(
 }
 
 /** A withdrawal, from `transfers/withdrawals`. Its id is the XO transaction that funded it. */
-export function mapWithdrawal(raw: UnifoldWithdrawal): BridgeTransfer {
+export function mapWithdrawal(raw: WireWithdrawal): BridgeTransfer {
   const { source, destination } = raw;
   const to: BridgeLeg =
     destination.type === 'crypto'

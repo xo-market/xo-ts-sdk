@@ -24,7 +24,7 @@ import { installOrderbook } from './mockOrderbook';
 import { installRewardsData } from './mockRewardsData';
 import { installTrading } from './mockTrading';
 import { OWNER, OWNER_PK, type RailChainStub, TX_HASH } from './railChain';
-import { testEnvWithBridge } from './testEnv';
+import { testEnv } from './testEnv';
 
 // A secure client signed in to the fakes of every XO service: the sign-in routes, the order
 // book (credentials, trading, balances), the account and rewards data, the sponsor, and a chain
@@ -171,7 +171,7 @@ export async function signedInClient(
   trading: ReturnType<typeof installTrading>;
   sponsor: SponsorLog;
 }> {
-  const env = o.env ?? testEnvWithBridge;
+  const env = o.env ?? testEnv;
   installMarketData(server);
   const auth = installBackend(server);
   const orderbook = installOrderbook(server);

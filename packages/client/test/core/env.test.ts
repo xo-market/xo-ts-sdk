@@ -89,10 +89,6 @@ describe('production', () => {
       orderbookMarketWsUrl: 'wss://orderbooks.xo.market/ws/market',
       orderbookUserWsUrl: 'wss://orderbooks.xo.market/ws/user',
       sponsorUrl: MAINNET_SPONSOR_URL,
-      unifold: {
-        apiUrl: 'https://api.unifold.io',
-        publishableKey: production.unifold?.publishableKey,
-      },
       rpcUrl: 'https://rpc-mainnet-2.xo.market',
       siweDomain: 'beta.xo.market',
       siweUri: 'https://beta.xo.market',
@@ -120,8 +116,9 @@ describe('production', () => {
     expect(Object.isFrozen(production.contracts)).toBe(true);
   });
 
-  test('has deposits and withdrawals (unifold, with a publishable key)', () => {
-    expect(production.unifold?.publishableKey).toMatch(/^pk_live_/);
+  test('names no bridge provider: deposits and withdrawals go through the backend', () => {
+    expect(JSON.stringify(production).toLowerCase()).not.toContain('unifold');
+    expect(JSON.stringify(production)).not.toMatch(/pk_(live|test)_/);
   });
 
   test('every contract address is already EIP-55 checksummed', () => {
@@ -338,24 +335,14 @@ describe('URL protocols', () => {
   });
 });
 
-describe('unifold', () => {
-  test('may be omitted, and the result then has no unifold', () => {
-    const env = resolveEnvironment(localEnv());
-    expect('unifold' in env).toBe(false);
-    expect(
-      'unifold' in resolveEnvironment(localEnv({ unifold: undefined })),
-    ).toBe(false);
-  });
-
-  test.each([
-    ['null', null],
-    ['a string', 'pk_test_x'],
-    ['a missing key', { apiUrl: 'https://u.test' }],
-    ['a missing apiUrl', { publishableKey: 'pk_test_x' }],
-  ])('%s is refused', (_label, unifold) => {
-    expect(() => resolveUnchecked(localEnv({ unifold }))).toThrow(
-      UserInputError,
+describe('a provider setting from an unpublished build', () => {
+  test('unifold is not a field: it is dropped like any unknown one', () => {
+    const env = resolveUnchecked(
+      localEnv({
+        unifold: { apiUrl: 'https://u.test', publishableKey: 'pk_test_x' },
+      }),
     );
+    expect('unifold' in env).toBe(false);
   });
 });
 

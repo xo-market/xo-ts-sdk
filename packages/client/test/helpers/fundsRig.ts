@@ -4,11 +4,15 @@ import type { Address, Hex } from 'viem';
 import type { TxResult } from '../../src/account/chain';
 import { FundsClient, type SentUsdc } from '../../src/bridge/funds';
 import { Transport } from '../../src/core/transport';
-import { depositTokensFixture, destinationTokensFixture } from './mockUnifold';
-import { TEST_UNIFOLD_URL, testEnvWithBridge } from './testEnv';
+import {
+  depositTokensFixture,
+  destinationTokensFixture,
+} from './bridgeFixtures';
+import { testEnv } from './testEnv';
 
 export const TRADER = '0x2222222222222222222222222222222222222222' as Address;
-export const EXTERNAL_ID = 'did:privy:test-user';
+/** The session's backend bearer in the tests. */
+const SESSION = 'xo_sk_data_test_session';
 export const INTENT = '0x5555555555555555555555555555555555555555';
 export const SENT_TX = `0x${'cd'.repeat(32)}` as Hex;
 /** The block time of SENT_TX, in seconds: 2026-12-16T00:00:00Z. */
@@ -17,8 +21,10 @@ export const SENT_AT = Date.parse('2026-12-16T00:00:00Z') / 1000;
 export const SENT_BLOCK = 100n;
 const USDC_E_XO = '0x80c12230ce677e6f304027a14780edd2a829ab0c';
 
-export type UnifoldCall = {
+export type BridgeCall = {
   method: string;
+  /** The `authorization` header the request carried, if any. */
+  authorization: string | null;
   path: string;
   body: unknown;
   query: URLSearchParams;
@@ -37,7 +43,7 @@ export function sourceTokensFixture(minimum = 1): Record<string, unknown> {
         ...usdcE,
         chains: usdcE.chains.map((c) => ({
           ...c,
-          chain_id: String(testEnvWithBridge.chainId),
+          chain_id: String(testEnv.chainId),
           minimum_deposit_amount_usd: minimum,
         })),
       },
@@ -46,15 +52,17 @@ export function sourceTokensFixture(minimum = 1): Record<string, unknown> {
 }
 
 /**
- * A Unifold that answers from memory, a trading wallet with `balance` micro-USDC, and a send
- * that records what it was asked to send.
+ * The backend's `/api/bridge` routes answering from memory, a trading wallet with `balance`
+ * micro-USDC, and a send that records what it was asked to send. A bridge request without the
+ * session's bearer is refused 401, so a test sees any route the SDK calls unauthenticated.
  */
 export function fundsRig(
   server: SetupServer,
   o: {
     balance?: bigint;
     withdrawWallets?: Array<Record<string, unknown>>;
-    verify?: { valid: boolean; failure_code?: string };
+    /** The recipient check the backend runs on `POST withdraw-address`. Default: valid. */
+    verify?: { valid: boolean };
     send?: (to: Address, amount: string) => Promise<TxResult>;
     minimum?: number;
     /**
@@ -62,14 +70,20 @@ export function fundsRig(
      * in block SENT_BLOCK.
      */
     sent?: SentUsdc | 'reverted' | null;
+    /** The trading wallet the backend's deposit addresses deliver to. Default TRADER. */
+    trader?: string;
+    /** The transport's retries of a failed read. Default 0. */
+    maxRetries?: number;
   } = {},
 ) {
-  const calls: UnifoldCall[] = [];
+  const calls: BridgeCall[] = [];
   const sends: Array<{ to: Address; amount: string }> = [];
   const state = {
     executions: [] as Array<Record<string, unknown>>,
     withdrawExecutions: [] as Array<Record<string, unknown>>,
     withdrawals: [] as Array<Record<string, unknown>>,
+    /** The bridge has no record of the account: the backend answers null lists. */
+    unknownUser: false,
     /** The XO block of a bridge sweep, by tx hash (lower case). Default 105. */
     blocks: {} as Record<string, bigint>,
     /** Every sweep whose block was read on chain, in order. */
@@ -88,107 +102,154 @@ export function fundsRig(
     const body = request.method === 'GET' ? undefined : await request.json();
     calls.push({
       method: request.method,
+      authorization: request.headers.get('authorization'),
       path: url.pathname,
       body,
       query: url.searchParams,
     });
     return { url, body: body as Record<string, unknown> | undefined };
   };
-  const base = `${TEST_UNIFOLD_URL}/v1/public`;
+  // Any bearer passes here: which one a client sends is the client tests' concern.
+  const signedIn = (request: Request) =>
+    request.headers.get('authorization')?.startsWith('Bearer ') === true;
+  const unauthorized = () =>
+    HttpResponse.json(
+      { statusCode: 401, message: 'Unauthorized' },
+      { status: 401 },
+    );
+  const base = `${testEnv.backendUrl}/api/bridge`;
+  const xoUsdc = USDC_E_XO;
+  const wallet = (
+    chainType: string,
+    address: string,
+    id: string,
+    dest: {
+      chainType: string;
+      chainId: string;
+      token: string;
+      recipient: string;
+      action: string;
+    },
+  ) => ({
+    id,
+    chain_type: chainType,
+    address_type: 'default',
+    address,
+    destination_chain_type: dest.chainType,
+    destination_chain_id: dest.chainId,
+    // Live, the bridge lower-cases EVM addresses only; base58 keeps its case.
+    destination_token_address:
+      dest.chainType === 'ethereum' ? dest.token.toLowerCase() : dest.token,
+    recipient_address:
+      dest.chainType === 'ethereum'
+        ? dest.recipient.toLowerCase()
+        : dest.recipient,
+    is_primary: chainType === 'ethereum',
+    is_transit_wallet: false,
+    action_type: dest.action,
+  });
   server.use(
-    http.get(`${base}/tokens/supported_deposit_tokens`, async ({ request }) => {
-      const { url } = await record(request);
-      return HttpResponse.json(
-        url.searchParams.get('action_type') === 'withdraw'
-          ? sourceTokensFixture(o.minimum)
-          : depositTokensFixture(),
-      );
-    }),
-    http.get(
-      `${base}/tokens/supported_destination_tokens`,
-      async ({ request }) => {
-        await record(request);
-        return HttpResponse.json(destinationTokensFixture());
-      },
-    ),
-    http.post(`${base}/addresses/verify`, async ({ request }) => {
+    http.get(`${base}/deposit-assets`, async ({ request }) => {
       await record(request);
-      return HttpResponse.json(o.verify ?? { valid: true });
+      return HttpResponse.json(depositTokensFixture());
     }),
-    http.post(`${base}/deposit_addresses`, async ({ request }) => {
-      const { body } = await record(request);
-      const echo = (value: unknown) =>
-        body?.destination_chain_type === 'ethereum'
-          ? String(value).toLowerCase()
-          : String(value);
-      const wallet = (chainType: string, address: string, id: string) => ({
-        id,
-        chain_type: chainType,
-        address_type: 'default',
-        address,
-        destination_chain_type: body?.destination_chain_type,
-        destination_chain_id: body?.destination_chain_id,
-        // Live Unifold lower-cases EVM addresses only; base58 keeps its case.
-        destination_token_address: echo(body?.destination_token_address),
-        recipient_address: echo(body?.recipient_address),
-        is_primary: chainType === 'ethereum',
-        is_transit_wallet: false,
-        action_type: body?.action_type ?? 'deposit',
+    http.get(`${base}/withdraw-assets`, async ({ request }) => {
+      await record(request);
+      return HttpResponse.json({
+        sources: sourceTokensFixture(o.minimum),
+        destinations: destinationTokensFixture(),
       });
-      const data =
-        body?.action_type === 'withdraw'
-          ? (o.withdrawWallets ?? [wallet('ethereum', INTENT, 'wallet_w')])
-          : [
-              wallet(
-                'ethereum',
-                '0xd9d195c4fc1ef4352d3d51476d34f4d20b255217',
-                'wallet_e',
-              ),
-              wallet(
-                'solana',
-                'BrFfNDPcwqLTGoECokFRbK8TRL2Au3Gn3m52Nf7vQgjD',
-                'wallet_s',
-              ),
-              wallet(
-                'bitcoin',
-                'bc1qexampleexampleexampleexampleexample0',
-                'wallet_b',
-              ),
-            ];
+    }),
+    http.get(`${base}/deposit-addresses`, async ({ request }) => {
+      await record(request);
+      if (!signedIn(request)) return unauthorized();
+      const dest = {
+        chainType: 'ethereum',
+        chainId: String(testEnv.chainId),
+        token: xoUsdc,
+        recipient: o.trader ?? TRADER,
+        action: 'deposit',
+      };
       return HttpResponse.json({
         user_id: 'user_1',
-        external_user_id: body?.external_user_id,
-        data,
+        data: [
+          wallet(
+            'ethereum',
+            '0xd9d195c4fc1ef4352d3d51476d34f4d20b255217',
+            'wallet_e',
+            dest,
+          ),
+          wallet(
+            'solana',
+            'BrFfNDPcwqLTGoECokFRbK8TRL2Au3Gn3m52Nf7vQgjD',
+            'wallet_s',
+            dest,
+          ),
+          wallet(
+            'bitcoin',
+            'bc1qexampleexampleexampleexampleexample0',
+            'wallet_b',
+            dest,
+          ),
+        ],
       });
     }),
-    http.post(`${base}/direct_executions/query`, async ({ request }) => {
+    http.post(`${base}/withdraw-address`, async ({ request }) => {
       const { body } = await record(request);
-      const rows =
-        body?.action_type === 'withdraw'
-          ? state.withdrawExecutions
-          : state.executions;
+      if (!signedIn(request)) return unauthorized();
+      if (o.verify !== undefined && !o.verify.valid) {
+        return HttpResponse.json(
+          {
+            statusCode: 400,
+            error: 'recipient_invalid',
+            message: 'The bridge cannot deliver that token to that recipient',
+          },
+          { status: 400 },
+        );
+      }
       return HttpResponse.json({
-        data: rows,
-        total_count: rows.length,
-        has_more: false,
+        user_id: 'user_1',
+        data: o.withdrawWallets ?? [
+          wallet('ethereum', INTENT, 'wallet_w', {
+            chainType: String(body?.chainType),
+            chainId: String(body?.chainId),
+            token: String(body?.tokenAddress),
+            recipient: String(body?.recipient),
+            action: 'withdraw',
+          }),
+        ],
       });
     }),
-    http.post(`${base}/transfers/withdrawals`, async ({ request }) => {
-      await record(request);
-      return HttpResponse.json({ data: state.withdrawals, user_id: 'user_1' });
+    http.get(`${base}/transfers`, async ({ request }) => {
+      const { url } = await record(request);
+      if (!signedIn(request)) return unauthorized();
+      const withdraw = url.searchParams.get('action') === 'withdraw';
+      const rows = withdraw ? state.withdrawExecutions : state.executions;
+      return HttpResponse.json({
+        executions: state.unknownUser
+          ? null
+          : { data: rows, total_count: rows.length, has_more: false },
+        withdrawals:
+          withdraw && !state.unknownUser
+            ? { data: state.withdrawals, user_id: 'user_1' }
+            : null,
+      });
     }),
   );
   const transport = new Transport({
-    env: testEnvWithBridge,
+    env: testEnv,
     version: '9.9.9',
-    maxRetries: 0,
+    maxRetries: o.maxRetries ?? 0,
+  });
+  transport.setAuth({
+    headers: async () => ({ authorization: `Bearer ${SESSION}` }),
+    onUnauthorized: async () => false,
   });
   const funds = new FundsClient({
-    env: testEnvWithBridge,
+    env: testEnv,
     transport,
     strict: true,
     trader: async () => TRADER,
-    externalUserId: async () => EXTERNAL_ID,
     usdcBalance: async () => o.balance ?? 100_000_000n,
     sendUsdc:
       o.send ??

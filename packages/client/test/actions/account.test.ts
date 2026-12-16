@@ -42,13 +42,13 @@ import {
   defaultChainState,
   signedInClient,
 } from '../helpers/secureRig';
-import { testEnv, testEnvWithBridge } from '../helpers/testEnv';
+import { testEnv } from '../helpers/testEnv';
 
 // The reads of a signed-in client's own account, and the one a public client makes of any
 // wallet's positions. A read of the account goes to XO's routes for the signed-in account, with
 // the client's key; a read of another wallet goes to the public route, without it.
 
-const env = testEnvWithBridge;
+const env = testEnv;
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());

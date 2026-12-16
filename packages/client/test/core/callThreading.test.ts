@@ -9,7 +9,7 @@ import type { Transport, TransportRequest } from '../../src/core/transport';
 import { DataClient } from '../../src/data/client';
 import { OrderbookClient } from '../../src/orderbook/client';
 import { keySigner } from '../helpers/signers';
-import { testEnv, testEnvWithBridge } from '../helpers/testEnv';
+import { testEnv } from '../helpers/testEnv';
 
 // Every read of the engines hands its per-call options down to `Transport.request`, on every
 // request it makes (each page of a list, each step of a reconcile). A recording transport
@@ -270,11 +270,10 @@ describe('the orderbook client', () => {
 describe('the funds client', () => {
   const r = recorder();
   const funds = new FundsClient({
-    env: testEnvWithBridge,
+    env: testEnv,
     transport: r.transport,
     strict: false,
     trader: async () => ADDRESS as `0x${string}`,
-    externalUserId: async () => 'did:privy:test',
     usdcBalance: async () => 0n,
     sendUsdc: async () => {
       throw new Error('not needed');

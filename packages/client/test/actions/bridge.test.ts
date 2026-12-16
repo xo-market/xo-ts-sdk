@@ -31,12 +31,12 @@ import {
   onlyCall,
   signedInClient,
 } from '../helpers/secureRig';
-import { testEnvWithBridge } from '../helpers/testEnv';
+import { testEnv } from '../helpers/testEnv';
 
 // The deposit and withdrawal members of a signed-in client, end to end: the client's own
-// trading wallet, Privy id, balance and sponsor-sent USDC transfer, against a Unifold fake.
+// trading wallet, balance and sponsor-sent USDC transfer, against the backend's bridge routes.
 
-const env = testEnvWithBridge;
+const env = testEnv;
 const USDC = env.contracts.usdc;
 const BASE_USDC = 'evm:8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
 const RECIPIENT: Address = getAddress(
@@ -82,8 +82,8 @@ async function rig(o: { privyId?: string | null } = {}) {
       });
     }),
   );
-  const unifold = fundsRig(server);
-  return { ...r, unifold, meReads };
+  const bridge = fundsRig(server, { trader: r.client.wallet as string });
+  return { ...r, bridge, meReads };
 }
 
 async function caught(run: () => unknown): Promise<XoError> {
@@ -95,27 +95,23 @@ async function caught(run: () => unknown): Promise<XoError> {
   throw new Error('expected the call to throw');
 }
 
-const userIdsSent = (calls: Array<{ body: unknown }>): unknown[] =>
-  calls
-    .map((c) => c.body as { external_user_id?: unknown } | undefined)
-    .filter((b) => b?.external_user_id !== undefined)
-    .map((b) => b?.external_user_id);
-
-describe('the Unifold user', () => {
-  test("is the account's Privy id, read once per client", async () => {
-    const { client, unifold, meReads } = await rig({ privyId: PRIVY_ID });
+describe('the bridge user', () => {
+  test("the client names no user: the backend keys the bridge by the session's own credential", async () => {
+    const { client, bridge, meReads } = await rig({ privyId: PRIVY_ID });
     await client.fetchDepositAddresses();
     await client.listBridgeTransfers().firstPage();
-    const ids = userIdsSent(unifold.calls);
-    expect(ids.length).toBeGreaterThan(1);
-    expect(new Set(ids)).toEqual(new Set([PRIVY_ID]));
-    expect(meReads).toHaveLength(1);
-  });
-
-  test('is the trading wallet when the account has no Privy id', async () => {
-    const { client, unifold } = await rig({ privyId: null });
-    await client.fetchDepositAddresses();
-    expect(new Set(userIdsSent(unifold.calls))).toEqual(new Set([OWNER]));
+    const signedIn = bridge.calls.filter(
+      (c) =>
+        c.path !== '/api/bridge/deposit-assets' &&
+        c.path !== '/api/bridge/withdraw-assets',
+    );
+    expect(signedIn.length).toBeGreaterThan(1);
+    for (const call of signedIn) {
+      expect(call.authorization).toMatch(/^Bearer xo_sk_/);
+      expect(JSON.stringify(call.body ?? {})).not.toContain(PRIVY_ID);
+    }
+    // The Privy id is the backend's to read, not the SDK's.
+    expect(meReads).toHaveLength(0);
   });
 });
 
@@ -193,14 +189,14 @@ describe('withdraw', () => {
   });
 
   test('a closed client withdraws nothing', async () => {
-    const { client, sponsor, unifold } = await rig({ privyId: PRIVY_ID });
+    const { client, sponsor, bridge } = await rig({ privyId: PRIVY_ID });
     await client.close();
     const error = await caught(() =>
       client.withdraw({ asset: BASE_USDC, amount: '5', recipient: RECIPIENT }),
     );
     expect(error.code).toBe('client_closed');
     expect(sponsor.bodies).toHaveLength(0);
-    expect(unifold.calls).toHaveLength(0);
+    expect(bridge.calls).toHaveLength(0);
   });
 });
 

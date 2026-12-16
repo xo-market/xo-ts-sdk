@@ -3,9 +3,13 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { FundsClient } from '../../src/bridge/funds';
 import type { Transport, TransportRequest } from '../../src/core/transport';
+import {
+  destinationTokensFixture,
+  executionFixture,
+  withdrawalFixture,
+} from '../helpers/bridgeFixtures';
 import { fundsRig, INTENT, SENT_TX, TRADER } from '../helpers/fundsRig';
-import { executionFixture, withdrawalFixture } from '../helpers/mockUnifold';
-import { TEST_UNIFOLD_URL, testEnvWithBridge } from '../helpers/testEnv';
+import { testEnv } from '../helpers/testEnv';
 
 // The checks the whole-branch review asked for: what a client moving real money relies on.
 
@@ -14,40 +18,38 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-const BASE = `${TEST_UNIFOLD_URL}/v1/public`;
+const BRIDGE = `${testEnv.backendUrl}/api/bridge`;
 const BASE_USDC = 'evm:8453:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
 const SOL_USDC = 'solana:mainnet:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const RECIPIENT = '0x4444444444444444444444444444444444444444';
 const SOL_RECIPIENT = 'BrFfNDPcwqLTGoECokFRbK8TRL2Au3Gn3m52Nf7vQgjD';
 
 const intentCreated = (calls: Array<{ path: string; body: unknown }>) =>
-  calls.some(
-    (c) =>
-      c.path.endsWith('/deposit_addresses') &&
-      (c.body as { action_type?: string }).action_type === 'withdraw',
-  );
+  calls.some((c) => c.path === '/api/bridge/withdraw-address');
 
-describe("the bridge's reads that are POSTs", () => {
-  test('are retried as reads', async () => {
+describe("the bridge's reads", () => {
+  test('are signed-in GETs to the backend, retried as reads', async () => {
     const requests: TransportRequest[] = [];
     const transport = {
       async request(o: TransportRequest): Promise<unknown> {
         requests.push(o);
-        if (o.path.endsWith('/direct_executions/query')) {
-          return { data: [], total_count: 0, has_more: false };
-        }
-        if (o.path.endsWith('/transfers/withdrawals')) {
-          return { data: [], user_id: 'user_1' };
+        if (o.path === '/api/bridge/transfers') {
+          return {
+            executions: { data: [], total_count: 0, has_more: false },
+            withdrawals:
+              o.query?.action === 'withdraw'
+                ? { data: [], user_id: 'user_1' }
+                : null,
+          };
         }
         throw new Error('stop');
       },
     } as unknown as Transport;
     const funds = new FundsClient({
-      env: testEnvWithBridge,
+      env: testEnv,
       transport,
       strict: false,
       trader: async () => TRADER,
-      externalUserId: async () => 'u',
       usdcBalance: async () => 0n,
       sendUsdc: async () => {
         throw new Error('not needed');
@@ -57,9 +59,16 @@ describe("the bridge's reads that are POSTs", () => {
       sendsTo: async () => [],
     });
     await funds.listTransfers();
-    const reads = requests.filter((r) => r.method === 'POST');
-    expect(reads.length).toBeGreaterThan(1);
-    for (const r of reads) expect(r.retry, r.path).toBe('read');
+    expect(requests.length).toBe(2);
+    for (const r of requests) {
+      expect(r).toMatchObject({
+        service: 'backend',
+        method: 'GET',
+        auth: 'backend',
+      });
+      // A GET's default is to retry as a read.
+      expect(r.retry).toBeUndefined();
+    }
   });
 });
 
@@ -80,8 +89,11 @@ describe('withdraw refuses before any intent', () => {
   test("when the bridge does not list XO's USDC as a withdrawal source", async () => {
     const { funds, sends, calls } = fundsRig(server);
     server.use(
-      http.get(`${BASE}/tokens/supported_deposit_tokens`, () =>
-        HttpResponse.json({ data: [] }),
+      http.get(`${BRIDGE}/withdraw-assets`, () =>
+        HttpResponse.json({
+          sources: { data: [] },
+          destinations: destinationTokensFixture(),
+        }),
       ),
     );
     const error = await funds
@@ -171,7 +183,7 @@ describe('deposit addresses', () => {
     ]) {
       const { funds } = fundsRig(server);
       server.use(
-        http.post(`${BASE}/deposit_addresses`, () =>
+        http.get(`${BRIDGE}/deposit-addresses`, () =>
           HttpResponse.json({
             data: [
               {
@@ -179,9 +191,8 @@ describe('deposit addresses', () => {
                 chain_type: 'ethereum',
                 address: '0x9999999999999999999999999999999999999999',
                 destination_chain_type: 'ethereum',
-                destination_chain_id: String(testEnvWithBridge.chainId),
-                destination_token_address:
-                  testEnvWithBridge.contracts.usdc.toLowerCase(),
+                destination_chain_id: String(testEnv.chainId),
+                destination_token_address: testEnv.contracts.usdc.toLowerCase(),
                 recipient_address: TRADER.toLowerCase(),
                 ...wrong,
               },
@@ -203,7 +214,7 @@ describe('a withdrawal looked up by its XO transaction', () => {
     state.withdrawExecutions.push({
       ...executionFixture({ status: 'succeeded' }),
       transaction_hash: SENT_TX,
-      source_chain_id: String(testEnvWithBridge.chainId),
+      source_chain_id: String(testEnv.chainId),
       destination_chain_id: '8453',
     });
     const transfer = await funds.fetchTransfer({ transferId: SENT_TX });
@@ -215,7 +226,7 @@ describe('a withdrawal looked up by its XO transaction', () => {
   });
 });
 
-// Live, 2026-12-16: Unifold records only its own sweep out of the withdraw address, never the
+// Live, 2026-12-16: the bridge records only its own sweep out of the withdraw address, never the
 // XO transfer that funded it, and it reuses that address for every withdrawal to the same
 // recipient and token. The SDK reads its own transfer on XO (address, amount, block time) and
 // takes the earliest execution on that address, of that amount, created after it.
@@ -241,7 +252,7 @@ describe('a withdrawal the bridge records only by its own sweep', () => {
       address_type: 'default',
       address: INTENT,
     },
-    source_chain_id: String(testEnvWithBridge.chainId),
+    source_chain_id: String(testEnv.chainId),
     destination_chain_id: '8453',
     source_amount_base_unit: o.amount ?? '3000000',
     created_at: o.createdAt ?? '2026-12-16T00:00:20.000Z',

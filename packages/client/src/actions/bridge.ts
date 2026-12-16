@@ -44,7 +44,7 @@ import {
   secureOf,
 } from './internal';
 
-// Deposits into XO and withdrawals out of it, through the bridge (Unifold). A deposit is any
+// Deposits into XO and withdrawals out of it, through XO's bridge. A deposit is any
 // token the bridge takes, sent to one of the trading wallet's deposit addresses: it lands as
 // USDC in the trading wallet. A withdrawal sends USDC from the trading wallet once, and the
 // bridge delivers the token you pick, on the chain you pick, to the recipient you give.

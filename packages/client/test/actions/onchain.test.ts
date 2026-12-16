@@ -36,13 +36,13 @@ import {
   onlyCall,
   signedInClient,
 } from '../helpers/secureRig';
-import { testEnvWithBridge } from '../helpers/testEnv';
+import { testEnv } from '../helpers/testEnv';
 
 // The on-chain sends of a signed-in client: each goes through XO's sponsor once, and returns
 // the handle of the mined transaction. A send is never repeated or signed again; when its
 // outcome is unknown it throws with `mayHaveLanded: true` and what identifies it.
 
-const env = testEnvWithBridge;
+const env = testEnv;
 const USDC = env.contracts.usdc;
 const RECIPIENT: Address = getAddress(
   '0x00000000000000000000000000000000000000b0',

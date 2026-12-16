@@ -17,13 +17,6 @@ export interface EnvironmentConfig {
    * Without it, only `rail: 'direct'` (a plain wallet that pays its own gas) can send.
    */
   sponsorUrl?: string;
-  /**
-   * Deposits and withdrawals: Unifold's API and the publishable key (`pk_…`) to call it with.
-   * Leave it out when the environment has none: every deposit and withdrawal member then fails
-   * with `bridge_not_available` before any request. {@link production} has it. A secret key
-   * (`sk_…`) is refused: it must never leave a server you control.
-   */
-  unifold?: UnifoldConfig;
   rpcUrl: string;
   /**
    * The `domain` of the SIWE (EIP-4361) message the backend issues for a wallet login,
@@ -44,18 +37,7 @@ export interface EnvironmentConfig {
   kernelVersion: '0.3.1';
 }
 
-/** Where deposits and withdrawals go: Unifold's API and a publishable key for it. */
-export interface UnifoldConfig {
-  /** Unifold's API, `https://api.unifold.io` on mainnet. */
-  apiUrl: string;
-  /** A Unifold publishable key: `pk_` and the rest. Safe to ship; never a secret `sk_` key. */
-  publishableKey: string;
-}
-
 const KERNEL_VERSION = '0.3.1' as const;
-
-/** XO's Unifold publishable key. Publishable keys are meant to be shipped to clients. */
-const MAINNET_UNIFOLD_KEY = 'pk_live_3NHI37BtRTK4n8zbtqABbYtsq5J';
 
 /**
  * Hosts that may use plain `http:` or `ws:`, so tests can point at local gateways. The
@@ -74,7 +56,8 @@ const CONTRACT_FIELDS = [
 
 /**
  * XO mainnet: the environment a client uses when it is given none. Plain wallets and smart
- * wallets send through XO's sponsor, and deposits and withdrawals go through Unifold. It is frozen.
+ * wallets send through XO's sponsor, and deposits and withdrawals go through XO's backend. It is
+ * frozen.
  */
 export const production: EnvironmentConfig = Object.freeze({
   name: 'mainnet',
@@ -85,10 +68,6 @@ export const production: EnvironmentConfig = Object.freeze({
   orderbookMarketWsUrl: 'wss://orderbooks.xo.market/ws/market',
   orderbookUserWsUrl: 'wss://orderbooks.xo.market/ws/user',
   sponsorUrl: 'https://sponsor.xo.market',
-  unifold: Object.freeze({
-    apiUrl: 'https://api.unifold.io',
-    publishableKey: MAINNET_UNIFOLD_KEY,
-  }),
   rpcUrl: 'https://rpc-mainnet-2.xo.market',
   siweDomain: 'beta.xo.market',
   siweUri: 'https://beta.xo.market',
@@ -149,40 +128,6 @@ function checkSiweDomain(value: unknown): string {
   return value;
 }
 
-const PUBLISHABLE_KEY_PATTERN = /^pk_[A-Za-z0-9_]+$/;
-
-/**
- * Checks a Unifold publishable key. A secret key is refused, and no message quotes the value.
- */
-export function checkPublishableKey(value: unknown, field: string): string {
-  if (typeof value === 'string' && value.startsWith('sk_')) {
-    throw new UserInputError(
-      `${field}: use a Unifold publishable key (pk_…), never a secret key`,
-    );
-  }
-  if (typeof value !== 'string' || !PUBLISHABLE_KEY_PATTERN.test(value)) {
-    throw new UserInputError(
-      `${field} must be a Unifold publishable key: pk_ and letters, digits or _`,
-    );
-  }
-  return value;
-}
-
-function checkUnifold(value: unknown): UnifoldConfig {
-  if (!isRecord(value)) {
-    throw new UserInputError(
-      'unifold must be an object with apiUrl and publishableKey',
-    );
-  }
-  return Object.freeze({
-    apiUrl: checkUrl(value.apiUrl, 'unifold.apiUrl', 'https:'),
-    publishableKey: checkPublishableKey(
-      value.publishableKey,
-      'unifold.publishableKey',
-    ),
-  });
-}
-
 function checkName(value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new UserInputError('name must be a non-empty string');
@@ -217,7 +162,7 @@ function validateCustom(input: unknown): EnvironmentConfig {
   // The 0.5 flag is refused, not dropped, so a config written for it learns where it went.
   if (input.bridge !== undefined) {
     throw new UserInputError(
-      'bridge is no longer an environment field: set unifold ({ apiUrl, publishableKey }) for deposits and withdrawals',
+      "bridge is no longer an environment field: deposits and withdrawals go through the environment's backend (backendUrl)",
     );
   }
   if (input.kernelVersion !== KERNEL_VERSION) {
@@ -259,9 +204,6 @@ function validateCustom(input: unknown): EnvironmentConfig {
     ...(input.sponsorUrl === undefined
       ? {}
       : { sponsorUrl: checkUrl(input.sponsorUrl, 'sponsorUrl', 'https:') }),
-    ...(input.unifold === undefined
-      ? {}
-      : { unifold: checkUnifold(input.unifold) }),
     rpcUrl: checkUrl(input.rpcUrl, 'rpcUrl', 'https:'),
     siweDomain: checkSiweDomain(input.siweDomain),
     siweUri: checkUrl(input.siweUri, 'siweUri', 'https:'),

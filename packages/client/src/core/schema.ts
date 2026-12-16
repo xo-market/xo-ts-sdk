@@ -104,6 +104,36 @@ export function defineSchema<T>(
   };
 }
 
+/**
+ * An object whose fields are other response schemas, each parsed in the same flavour as the
+ * object: strict rejects unknown fields at every level, lenient keeps them.
+ */
+export function schemaObject<T extends Record<string, unknown>>(
+  fields: {
+    [K in keyof T]: DualSchema<T[K]>;
+  },
+): DualSchema<T> {
+  const flavour = (pick: 'lenient' | 'strict') =>
+    Object.fromEntries(
+      Object.entries(fields).map(([key, schema]) => [
+        key,
+        (schema as DualSchema<unknown>)[pick],
+      ]),
+    );
+  return {
+    lenient: looseObject(flavour('lenient')) as unknown as z.ZodType<T>,
+    strict: strictObject(flavour('strict')) as unknown as z.ZodType<T>,
+  };
+}
+
+/** `schema`, or `null`. */
+export function nullableSchema<T>(schema: DualSchema<T>): DualSchema<T | null> {
+  return {
+    lenient: schema.lenient.nullable(),
+    strict: schema.strict.nullable(),
+  };
+}
+
 /** How many issues an error message names. */
 const MAX_ISSUES = 10;
 /** The longest a single formatted issue (and an issue's `message`) may be. */

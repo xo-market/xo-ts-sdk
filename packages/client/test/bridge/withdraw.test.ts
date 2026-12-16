@@ -6,13 +6,8 @@ import {
   TransactionFailedError,
   XoError,
 } from '../../src/core/errors';
-import {
-  EXTERNAL_ID,
-  fundsRig,
-  INTENT,
-  SENT_TX,
-  TRADER,
-} from '../helpers/fundsRig';
+import { fundsRig, INTENT, SENT_TX, TRADER } from '../helpers/fundsRig';
+import { testEnv } from '../helpers/testEnv';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -24,12 +19,9 @@ const SOL_USDC = 'solana:mainnet:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const RECIPIENT = '0x4444444444444444444444444444444444444444';
 const SOL_RECIPIENT = 'BrFfNDPcwqLTGoECokFRbK8TRL2Au3Gn3m52Nf7vQgjD';
 
+/** Whether the SDK asked the backend for a withdrawal address. */
 function intentCreated(calls: Array<{ path: string; body: unknown }>): boolean {
-  return calls.some(
-    (c) =>
-      c.path.endsWith('/deposit_addresses') &&
-      (c.body as { action_type?: string }).action_type === 'withdraw',
-  );
+  return calls.some((c) => c.path === '/api/bridge/withdraw-address');
 }
 
 describe('withdraw: happy path', () => {
@@ -49,19 +41,20 @@ describe('withdraw: happy path', () => {
       amountUsd: null,
       destination: { chainId: '8453', address: RECIPIENT },
     });
-    const intent = calls.find((c) => c.path.endsWith('/deposit_addresses'));
-    expect(intent?.body).toEqual({
-      external_user_id: EXTERNAL_ID,
-      action_type: 'withdraw',
-      source_chain_type: 'ethereum',
-      destination_chain_type: 'ethereum',
-      destination_chain_id: '8453',
-      destination_token_address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
-      recipient_address: RECIPIENT,
+    const intent = calls.filter(
+      (c) => c.path === '/api/bridge/withdraw-address',
+    );
+    // Once, naming only the far side: the backend sets XO's side and the user.
+    expect(intent).toHaveLength(1);
+    expect(intent[0]?.body).toEqual({
+      chainType: 'ethereum',
+      chainId: '8453',
+      tokenAddress: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
+      recipient: RECIPIENT,
     });
   });
 
-  test('a Solana destination with a Solana recipient goes through, verified by Unifold', async () => {
+  test('a Solana destination with a Solana recipient goes through, its address kept as written', async () => {
     const { funds, sends, calls } = fundsRig(server);
     await funds.withdraw({
       asset: SOL_USDC,
@@ -69,7 +62,11 @@ describe('withdraw: happy path', () => {
       recipient: SOL_RECIPIENT,
     });
     expect(sends).toHaveLength(1);
-    expect(calls.some((c) => c.path.endsWith('/addresses/verify'))).toBe(true);
+    const intent = calls.find((c) => c.path === '/api/bridge/withdraw-address');
+    expect(intent?.body).toMatchObject({
+      chainType: 'solana',
+      recipient: SOL_RECIPIENT,
+    });
   });
 
   test('takes a BridgeAsset object as well as an id', async () => {
@@ -164,10 +161,8 @@ describe('withdraw: refusals send nothing', () => {
     expect(sends).toEqual([]);
   });
 
-  test('refuses a recipient Unifold says it cannot deliver to', async () => {
-    const { funds, sends, calls } = fundsRig(server, {
-      verify: { valid: false, failure_code: 'reserved_recipient_address' },
-    });
+  test('refuses a recipient the bridge cannot deliver to (the backend says recipient_invalid): nothing sent', async () => {
+    const { funds, sends } = fundsRig(server, { verify: { valid: false } });
     const error = await funds
       .withdraw({ asset: BASE_USDC, amount: '5', recipient: RECIPIENT })
       .catch((e: unknown) => e);
@@ -175,9 +170,36 @@ describe('withdraw: refusals send nothing', () => {
       code: 'invalid_input',
       mayHaveLanded: false,
     });
-    expect((error as Error).message).toContain('reserved_recipient_address');
+    expect((error as Error).message).toContain('cannot deliver');
     expect(sends).toEqual([]);
-    expect(intentCreated(calls)).toBe(false);
+  });
+
+  test('withdraw: backend 502 on withdraw-address is not retried, nothing sent', async () => {
+    // A transport that retries reads three times still asks for the address once.
+    const { funds, sends } = fundsRig(server, { maxRetries: 3 });
+    let asked = 0;
+    server.use(
+      http.post(`${testEnv.backendUrl}/api/bridge/withdraw-address`, () => {
+        asked += 1;
+        return HttpResponse.json(
+          {
+            statusCode: 502,
+            error: 'bridge_unavailable',
+            message: 'The bridge is unavailable: try again shortly',
+          },
+          { status: 502 },
+        );
+      }),
+    );
+    const error = await funds
+      .withdraw({ asset: BASE_USDC, amount: '5', recipient: RECIPIENT })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      code: 'bridge_unavailable',
+      mayHaveLanded: false,
+    });
+    expect(sends).toEqual([]);
+    expect(asked).toBe(1);
   });
 
   test.each([
@@ -310,23 +332,23 @@ describe('withdraw: the send', () => {
 });
 
 describe('listWithdrawAssets', () => {
-  test('asks for destinations reachable from an EVM source', async () => {
+  test("reads the backend's public withdraw-assets list", async () => {
     const { funds, calls } = fundsRig(server);
     const assets = await funds.listWithdrawAssets();
-    const get = calls.find((c) =>
-      c.path.endsWith('/supported_destination_tokens'),
-    );
-    expect(get?.query.get('action_type')).toBe('withdraw');
-    expect(get?.query.get('source_chain_type')).toBe('ethereum');
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /api/bridge/withdraw-assets',
+    ]);
     expect(assets.map((a) => a.assetId)).toContain(BASE_USDC);
   });
 
-  test('a Unifold outage is a RequestRejectedError', async () => {
+  test('a bridge outage is a RequestRejectedError', async () => {
     const { funds } = fundsRig(server);
     server.use(
-      http.get(
-        'https://unifold.xo.test/v1/public/tokens/supported_destination_tokens',
-        () => HttpResponse.json({ message: 'down' }, { status: 503 }),
+      http.get(`${testEnv.backendUrl}/api/bridge/withdraw-assets`, () =>
+        HttpResponse.json(
+          { statusCode: 502, error: 'bridge_unavailable' },
+          { status: 502 },
+        ),
       ),
     );
     await expect(funds.listWithdrawAssets()).rejects.toBeInstanceOf(
