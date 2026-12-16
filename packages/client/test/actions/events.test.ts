@@ -448,7 +448,7 @@ describe('fetchCricketMatchFacts', () => {
       updatedAt: '2026-12-16T07:31:31.819Z',
       status: 'NS',
       note: null,
-      format: 'T20',
+      format: 'ODI',
       competition: 'Big Bash League',
       season: '1836',
       round: '6th Match',

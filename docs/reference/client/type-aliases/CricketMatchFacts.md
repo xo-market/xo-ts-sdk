@@ -36,7 +36,7 @@ XO's id for the match's event.
 format: string | null;
 ```
 
-The format, such as `T20`.
+The format, such as `ODI` or `Test`.
 
 ***
 

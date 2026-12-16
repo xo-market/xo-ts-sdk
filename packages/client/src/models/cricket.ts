@@ -106,7 +106,7 @@ export type CricketMatchFacts = {
   status: string | null;
   /** The scorer's note, such as the result. */
   note: string | null;
-  /** The format, such as `T20`. */
+  /** The format, such as `ODI` or `Test`. */
   format: string | null;
   /** The competition, such as `Big Bash League`. */
   competition: string | null;
