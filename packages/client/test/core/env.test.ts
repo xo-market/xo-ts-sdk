@@ -92,6 +92,7 @@ describe('production', () => {
       rpcUrl: 'https://rpc-mainnet-2.xo.market',
       siweDomain: 'beta.xo.market',
       siweUri: 'https://beta.xo.market',
+      appUrl: 'https://app.xo.market',
       contracts: CONTRACTS,
       kernelVersion: '0.3.1',
     });
@@ -424,6 +425,31 @@ describe('chainId, name and kernelVersion', () => {
   test('kernelVersion must be exactly 0.3.1', () => {
     expectRejected(localEnv({ kernelVersion: '0.3.0' }), 'kernelVersion');
     expectRejected(localEnv({ kernelVersion: '0.3.1 ' }), 'kernelVersion');
+  });
+});
+
+describe('appUrl', () => {
+  test('mainnet links to app.xo.market', () => {
+    expect(production.appUrl).toBe('https://app.xo.market');
+  });
+
+  test('optional: a custom config without it has none, one with it keeps it', () => {
+    const without = resolveEnvironment(localEnv());
+    expect(without.appUrl).toBeUndefined();
+    expect('appUrl' in without).toBe(false);
+    expect(
+      resolveEnvironment(localEnv({ appUrl: 'https://app.example.com' }))
+        .appUrl,
+    ).toBe('https://app.example.com');
+    expect(
+      resolveEnvironment(localEnv({ appUrl: 'http://localhost:3000' })).appUrl,
+    ).toBe('http://localhost:3000');
+  });
+
+  test('follows the URL rules: https, or http on a local host only', () => {
+    expectRejected(localEnv({ appUrl: 'http://app.example.com' }), 'appUrl');
+    expectRejected(localEnv({ appUrl: 'app.example.com' }), 'appUrl');
+    expectRejected(localEnv({ appUrl: 42 }), 'appUrl');
   });
 });
 

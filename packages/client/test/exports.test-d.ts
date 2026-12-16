@@ -26,6 +26,8 @@ import {
   OrderType,
   type Page,
   type Paginated,
+  PlaceStoryError,
+  type PlaceStoryResult,
   type PublicClient,
   type PublicClientOptions,
   production,
@@ -277,6 +279,18 @@ describe('the public types', () => {
     expectTypeOf(FetchStoryQuoteError).toExtend<
       ErrorGuard<FetchStoryQuoteError>
     >();
+  });
+
+  test('placing a story: placed, or a requote with the new price', () => {
+    const result = {} as PlaceStoryResult;
+    if (result.placed) {
+      expectTypeOf(result.story).toEqualTypeOf<Story>();
+    } else {
+      expectTypeOf(result.reason).toEqualTypeOf<'requote'>();
+      expectTypeOf(result.price).toEqualTypeOf<DecimalString>();
+      expectTypeOf(result.quoteId).toEqualTypeOf<string>();
+    }
+    expectTypeOf(PlaceStoryError).toExtend<ErrorGuard<PlaceStoryError>>();
   });
 
   test('the signing entry', () => {

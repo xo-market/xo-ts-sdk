@@ -241,6 +241,12 @@ export interface TransportRequest {
 export interface InternalTransportRequest
   extends Omit<TransportRequest, 'auth'> {
   auth?: TransportRequest['auth'] | ExplicitOrderbookL2;
+  /**
+   * Called with the status and the decoded body of every error answer, before its error is
+   * thrown, for a caller that reads a field the error does not keep (a refusal that carries a
+   * new price). The error itself still never holds the body. What it throws is ignored.
+   */
+  onErrorBody?: (status: number, body: unknown) => void;
 }
 
 /** The options of {@link Transport}. */
@@ -785,10 +791,18 @@ export class Transport {
         ) as T;
       }
 
+      const errorBody = decodeErrorBody(text);
+      if (o.onErrorBody !== undefined) {
+        try {
+          o.onErrorBody(status, errorBody);
+        } catch {
+          // The caller's reader failed: the error below is what the request answered.
+        }
+      }
       const error = parseServiceError({
         service,
         status,
-        body: decodeErrorBody(text),
+        body: errorBody,
         headers: responseHeaders,
       });
       this.reportRateLimit(service, path, status, responseHeaders, error);

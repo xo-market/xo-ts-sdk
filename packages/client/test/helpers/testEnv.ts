@@ -23,6 +23,7 @@ export const testEnv: EnvironmentConfig = resolveEnvironment({
   rpcUrl: 'https://rpc.xo.test',
   siweDomain: 'app.xo.test',
   siweUri: 'https://app.xo.test',
+  appUrl: 'https://app.xo.test',
   contracts: { ...production.contracts },
   kernelVersion: '0.3.1',
 });

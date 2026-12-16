@@ -26,6 +26,12 @@ export interface EnvironmentConfig {
   siweDomain: string;
   /** The `URI` of that message, for example `https://beta.xo.market`. Compared as written. */
   siweUri: string;
+  /**
+   * The XO website of this environment, for example `https://app.xo.market`: links the SDK
+   * hands out, such as a shared story's page, are on it. Optional: without it, such a link is
+   * `null`. {@link production} has one.
+   */
+  appUrl?: string;
   contracts: {
     ctfExchange: Address;
     usdc: Address;
@@ -71,6 +77,7 @@ export const production: EnvironmentConfig = Object.freeze({
   rpcUrl: 'https://rpc-mainnet-2.xo.market',
   siweDomain: 'beta.xo.market',
   siweUri: 'https://beta.xo.market',
+  appUrl: 'https://app.xo.market',
   contracts: Object.freeze({
     ctfExchange: '0x4bC5E872256D12E6017dfe466E04c867DC761B77',
     usdc: '0x80c12230ce677e6f304027a14780Edd2A829ab0c',
@@ -207,6 +214,9 @@ function validateCustom(input: unknown): EnvironmentConfig {
     rpcUrl: checkUrl(input.rpcUrl, 'rpcUrl', 'https:'),
     siweDomain: checkSiweDomain(input.siweDomain),
     siweUri: checkUrl(input.siweUri, 'siweUri', 'https:'),
+    ...(input.appUrl === undefined
+      ? {}
+      : { appUrl: checkUrl(input.appUrl, 'appUrl', 'https:') }),
     contracts: Object.freeze(contracts),
     kernelVersion: KERNEL_VERSION,
   });

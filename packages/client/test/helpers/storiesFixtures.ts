@@ -8,6 +8,7 @@ import type {
   StoryFixturesWire,
   StoryListWire,
   StoryPacksWire,
+  StoryQuoteCreatedWire,
   StoryQuotePreviewWire,
   StoryQuoteWire,
   StorySearchWire,
@@ -40,6 +41,8 @@ export const STORY_QUOTE_ID = `0x${'5c'.repeat(32)}`;
 export const QUOTED_QUOTE_ID = `0x${'7e'.repeat(32)}`;
 /** The market of the placed story. */
 export const STORY_CONDITION_ID = `0x${'3b'.repeat(32)}`;
+/** The first featured pack of the packs answer: XO's own product data, as served. */
+export const STORY_PACK_ID = '2860b0e1-251a-4ca4-b7d5-09e7a8ca5a98';
 /** The legs the live preview priced. */
 export const PREVIEW_LEGS = [
   { fixtureId: '2026121668E8BF2E', key: 'full:result:home' },
@@ -444,7 +447,7 @@ export function storyPacksAnswer(): StoryPacksWire {
   return {
     packs: [
       {
-        id: '2860b0e1-251a-4ca4-b7d5-09e7a8ca5a98',
+        id: STORY_PACK_ID,
         name: 'The Anfield Advent',
         picks: [
           {
@@ -1119,6 +1122,52 @@ export function placedAnswer(): StoryQuoteWire {
   };
 }
 
+/**
+ * `POST /stories/quotes` for the two preview legs and a 5 USD stake, as the service's quote
+ * presenter writes it: the placed story's quote id, a synthetic wallet and nonce, and a quote
+ * that is open for 10 s from `pricedAt`.
+ */
+export function storyQuoteCreatedAnswer(): StoryQuoteCreatedWire {
+  return {
+    quoteId: STORY_QUOTE_ID,
+    quoteNonce: `0x${'12'.repeat(16)}`,
+    wallet: `0x${'a7'.repeat(20)}`,
+    stake: '5.000000',
+    stakeBaseUnits: '5000000',
+    debit: '4.999860',
+    debitBaseUnits: '4999860',
+    payout: '12.690000',
+    payoutBaseUnits: '12690000',
+    shares: '12.690000',
+    sharesBaseUnits: '12690000',
+    price: '0.394',
+    priceTicks: 394,
+    oddsShown: '2.5380',
+    baseOdds: '2.5380',
+    offeredOdds: '2.5380',
+    capped: false,
+    boost: '0',
+    referenceOdds: '2.6100',
+    userFeeRateBps: 0,
+    pricedAt: '2026-10-18T00:00:00.000Z',
+    expiresAt: '2026-10-18T00:00:10.000Z',
+    legs: [
+      {
+        fixtureId: '2026121668E8BF2E',
+        conditionKey: 'full:result:home',
+        price: '1.217',
+        sourceTimestamp: '2026-10-17T23:59:58.000Z',
+      },
+      {
+        fixtureId: '2026121669F0BE8A',
+        conditionKey: 'full:result:home',
+        price: '2.09',
+        sourceTimestamp: null,
+      },
+    ],
+  };
+}
+
 /** Answers like the Stories service: `{ error: { code, message } }`. */
 function storiesError(status: number, code: string, message: string) {
   return HttpResponse.json({ error: { code, message } }, { status });
@@ -1133,7 +1182,8 @@ const POSITIVE = /^[1-9]\d{0,5}$/;
 
 /**
  * Installs the Stories routes. `/stories/wins` has two pages (the live rows, then one more);
- * `/stories/mine` pages the two built stories by `pageSize`.
+ * `/stories/mine` pages the two built stories by `pageSize`. The writes answer the placed
+ * quote: a quote, an accept that placed it (201), and its share id.
  */
 export function installStoriesData(
   server: SetupServer,
@@ -1303,6 +1353,42 @@ export function installStoriesData(
         if (params.id === STORY_QUOTE_ID) return ok(placedAnswer());
         if (params.id === QUOTED_QUOTE_ID) return ok(quotedAnswer());
         return storiesError(404, 'NOT_FOUND', 'quote not found');
+      }),
+    ),
+    http.post(
+      `${BASE}/stories/quotes`,
+      route(({ request }) =>
+        keyed(request.authorization)
+          ? ok(storyQuoteCreatedAnswer())
+          : unauthorized(),
+      ),
+    ),
+    http.post(
+      `${BASE}/stories/packs/:id/quotes`,
+      route(({ request, params }) =>
+        keyed(request.authorization)
+          ? ok({ ...storyQuoteCreatedAnswer(), packId: params.id })
+          : unauthorized(),
+      ),
+    ),
+    http.post(
+      `${BASE}/stories/quotes/:id/accept`,
+      route(({ request, params }) => {
+        if (!keyed(request.authorization)) return unauthorized();
+        // The service's own record of the story, not a user story.
+        return HttpResponse.json(
+          { state: 'ACTIVE', quoteId: params.id },
+          { status: 201 },
+        );
+      }),
+    ),
+    http.post(
+      `${BASE}/stories/quotes/:id/share`,
+      route(({ request, params }) => {
+        if (!keyed(request.authorization)) return unauthorized();
+        return params.id === STORY_QUOTE_ID
+          ? ok({ shareId: STORY_SHARE_ID })
+          : storiesError(404, 'NOT_FOUND', 'story not found');
       }),
     ),
   );

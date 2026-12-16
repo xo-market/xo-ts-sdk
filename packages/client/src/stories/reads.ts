@@ -1,7 +1,8 @@
-// Internal: the Stories reads of the data client, by way of the backend's `/api/stories` routes.
-// The public reads carry no credentials; the account's stories, boosts and quotes carry the
-// backend key. Values are checked by the actions before they get here; each method returns the
-// answer as wire.ts reads it.
+// Internal: the Stories routes of the data client, by way of the backend's `/api/stories` routes.
+// The public reads carry no credentials; the account's stories, boosts and quotes, and the
+// writes (a quote, its accept, a share), carry the backend key. Values are checked by the
+// actions before they get here; each method returns the answer as wire.ts reads it. A write is
+// sent once: never retried.
 
 import { type Paginator, pagePaginator } from '../core/paginate';
 import type { CallOptions } from '../core/requestOptions';
@@ -20,12 +21,16 @@ import {
   StoryListSchema,
   StoryPacksSchema,
   type StoryPacksWire,
+  StoryQuoteCreatedSchema,
+  type StoryQuoteCreatedWire,
   StoryQuotePreviewSchema,
   type StoryQuotePreviewWire,
   StoryQuoteSchema,
   type StoryQuoteWire,
   StorySearchSchema,
   type StorySearchWire,
+  StoryShareSchema,
+  type StoryShareWire,
   StoryWinsPageSchema,
   type StoryWinsPageWire,
   type StoryWinWire,
@@ -54,6 +59,12 @@ export interface StoryPreviewParams {
   legs: string;
   /** USD, whole cents. */
   stake?: string;
+}
+
+/** The body of `POST /stories/quotes`: a stake in USD and the legs. */
+export interface StoryQuoteBody {
+  stake: string;
+  legs: { fixtureId: string; key: string }[];
 }
 
 /** The Stories routes. */
@@ -176,6 +187,59 @@ export class StoriesApi {
     return this.deps.get('stories.quote', StoryQuoteSchema, {
       params: { id: quoteId },
       call,
+    });
+  }
+
+  /** A quote for legs and a stake: an offer open for about 10 s. Sent once. */
+  createQuote(body: StoryQuoteBody): Promise<StoryQuoteCreatedWire> {
+    return this.deps.post('stories.createQuote', StoryQuoteCreatedSchema, {
+      body,
+      retry: 'none',
+    });
+  }
+
+  /** A quote for a featured pack's picks and a stake. Sent once. */
+  createPackQuote(
+    packId: string,
+    stake: string,
+  ): Promise<StoryQuoteCreatedWire> {
+    return this.deps.post('stories.createPackQuote', StoryQuoteCreatedSchema, {
+      params: { id: encodeURIComponent(packId) },
+      body: { stake },
+      retry: 'none',
+    });
+  }
+
+  /**
+   * Accepts a quote with the signed buy order. Sent once, never retried: a second accept of
+   * an accepted quote is not what the caller asked for, and an accept whose answer was lost
+   * may have placed the story. The answer is the service's own record and is not read: the
+   * caller reads the quote for the story. `onErrorBody` sees the body of an error answer (a
+   * `REQUOTE` carries the new price).
+   */
+  accept(
+    quoteId: string,
+    order: unknown,
+    o: {
+      timeoutMs: number;
+      onErrorBody: (status: number, body: unknown) => void;
+    },
+  ): Promise<unknown> {
+    return this.deps.postUnchecked('stories.accept', {
+      params: { id: quoteId },
+      body: { order },
+      retry: 'none',
+      timeoutMs: o.timeoutMs,
+      onErrorBody: o.onErrorBody,
+    });
+  }
+
+  /** The share id of a placed story, made on the first call. Sent once. */
+  share(quoteId: string): Promise<StoryShareWire> {
+    return this.deps.post('stories.share', StoryShareSchema, {
+      params: { id: quoteId },
+      body: {},
+      retry: 'none',
     });
   }
 }

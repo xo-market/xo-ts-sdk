@@ -596,6 +596,8 @@ describe('SecureClient', () => {
       | 'listMyStories'
       | 'fetchStoryBoosts'
       | 'fetchStoryQuote'
+      | 'placeStory'
+      | 'shareStory'
     >();
   });
 
@@ -764,6 +766,12 @@ describe('SecureClient', () => {
     >();
     expectTypeOf<SecureClient['fetchStoryQuote']>().toEqualTypeOf<
       BoundAction<Actions['fetchStoryQuote']>
+    >();
+    expectTypeOf<SecureClient['placeStory']>().toEqualTypeOf<
+      BoundAction<Actions['placeStory']>
+    >();
+    expectTypeOf<SecureClient['shareStory']>().toEqualTypeOf<
+      BoundAction<Actions['shareStory']>
     >();
   });
 

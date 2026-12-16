@@ -3935,6 +3935,61 @@ console.log(response.ok ? response.status : response.code);
 
 ***
 
+### placeStory()
+
+```ts
+placeStory(request): Promise<PlaceStoryResult>;
+```
+
+Places a story in one call: asks for a quote of the legs (or of a featured pack) and the
+stake, signs the buy order the quote describes as the trading wallet, and accepts the quote
+with it, once. Needs an API key with `account:write`, which a key the SDK signs in for has.
+
+The trading wallet must be the account's wallet, the one XO holds for it: otherwise
+`story_wallet_mismatch`, and nothing is quoted. If the quote ends before the accept,
+`story_quote_expired`, and nothing is sent. When the price moved past XO's tolerance, the
+result is `{ placed: false, reason: 'requote' }` with the new price: nothing was placed or
+signed again, and you decide whether to place the story again.
+
+The accept is never sent twice. When it times out, its connection drops, or XO answers that
+it is still placing the story, the quote is read for up to 60 s until the story is placed
+(it is returned) or not (`story_not_placed`). If that is still unknown, the error is
+`story_pending` with `mayHaveLanded: true` and the `quoteId`: read the quote with
+[fetchStoryQuote](#fetchstoryquote) before you place anything again.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`PlaceStoryRequest`](../type-aliases/PlaceStoryRequest.md) | The stake, and the legs or the pack. See [PlaceStoryRequest](../type-aliases/PlaceStoryRequest.md). |
+
+#### Returns
+
+`Promise`\<[`PlaceStoryResult`](../type-aliases/PlaceStoryResult.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `client_closed` after [close](#close) or [endAuthentication](#endauthentication), `story_wallet_mismatch`,
+  `story_quote_expired`, `story_not_placed` and `story_pending`, `nonce_unavailable` and
+  `story_token_unavailable` for a chain read that failed, the signer's `SigningError`, a
+  `RequestRejectedError` with XO's Stories code (such as `BALANCE_INSUFFICIENT`,
+  `MATCH_CLOSED` or `ORDER_INVALID`), and the request errors. Every error carries
+  `mayHaveLanded`, and `quoteId` once a quote was made.
+
+#### Example
+
+```ts
+const result = await client.placeStory({ stake: 5, legs });
+if (result.placed) {
+  console.log(result.story.status, result.story.odds);
+} else {
+  console.log(`The price moved to ${result.price}`);
+}
+```
+
+***
+
 ### postOrder()
 
 ```ts
@@ -4310,6 +4365,42 @@ executor `nonce`) to look it up by: check before you call again.
 ```ts
 const transaction = await client.setupTradingApprovals();
 console.log(transaction === null ? 'set up already' : transaction.transactionHash);
+```
+
+***
+
+### shareStory()
+
+```ts
+shareStory(request): Promise<ShareStoryResult>;
+```
+
+Gets the share link of one of the account's placed stories, made on the first call and the
+same on later ones. Anyone can read the story with [fetchSharedStory](PublicClient.md#fetchsharedstory). Sent once.
+Needs an API key with `account:write`.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`ShareStoryRequest`](../type-aliases/ShareStoryRequest.md) | The `quoteId` of the story. See [ShareStoryRequest](../type-aliases/ShareStoryRequest.md). |
+
+#### Returns
+
+`Promise`\<[`ShareStoryResult`](../type-aliases/ShareStoryResult.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `client_closed` after [close](#close) or [endAuthentication](#endauthentication), a 404
+  `RequestRejectedError` `NOT_FOUND` for a story that is not the account's, a 409
+  `INVALID_STATE` for a story that was never placed, and the request errors.
+
+#### Example
+
+```ts
+const { shareId, url } = await client.shareStory({ quoteId });
+console.log(url ?? shareId);
 ```
 
 ***

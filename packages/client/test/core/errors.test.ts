@@ -646,6 +646,42 @@ describe('parseServiceError', () => {
       expect(e.status).toBe(403);
     });
 
+    test('an upper snake case code in the envelope is kept as sent: the Stories codes', () => {
+      for (const [status, code] of [
+        [409, 'REQUOTE'],
+        [409, 'QUOTE_UNAVAILABLE'],
+        [409, 'BALANCE_INSUFFICIENT'],
+        [400, 'ORDER_EXPIRES_TOO_SOON'],
+        [404, 'NOT_FOUND'],
+        [503, 'HALTED'],
+      ] as const) {
+        const e = parse('backend', status, {
+          error: { code, message: 'from the service' },
+        });
+        expect(isRejected(e, status)).toBe(true);
+        expect(e.code).toBe(code);
+        expect(e.message).toBe('from the service');
+      }
+      // The proxy's own 429 in the same envelope stays a RateLimitError, with the code.
+      expect(
+        parse('backend', 429, { error: { code: 'RATE_LIMITED', message: 'm' } })
+          .code,
+      ).toBe('RATE_LIMITED');
+    });
+
+    test('only the envelope takes an upper snake case code', () => {
+      for (const body of [
+        { error: 'BAD_CODE' },
+        { response: { error: 'BAD_CODE' } },
+        { error: { code: 'Bad Code' } },
+        { error: { code: '_X' } },
+        { error: { code: 'A-B' } },
+        { error: { code: 'MixedCase_X' } },
+      ]) {
+        expect(parse('backend', 400, body).code).toBe('http_400');
+      }
+    });
+
     test('a sponsor envelope without a code falls back to http_<status>', () => {
       const e = parse('sponsor', 400, { error: { message: 'bad request' } });
       expect(isRejected(e, 400)).toBe(true);

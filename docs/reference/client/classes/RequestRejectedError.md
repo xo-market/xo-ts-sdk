@@ -3,7 +3,8 @@
 A service answered with an HTTP error status other than 429: the request was refused
 (400, 401, 403, 404, 409, 422) or the service failed (5xx). `status` says which, and `code`
 is the service's own code, such as `trading_paused` (503), `frontend_only` or
-`insufficient_scope` (403), `order_in_delay_window` (409) or `market_not_found` (404), or
+`insufficient_scope` (403), `order_in_delay_window` (409) or `market_not_found` (404), the
+Stories codes in upper case as sent (`BALANCE_INSUFFICIENT`, `NOT_FOUND`), or
 `http_<status>` when the service sent none. A pause of trading is only this code on a 503:
 there is no separate flag.
 
@@ -79,6 +80,21 @@ the errors of placing or posting one order; `undefined` otherwise.
 #### Inherited from
 
 [`XoError`](XoError.md).[`orderHash`](XoError.md#orderhash)
+
+***
+
+### quoteId?
+
+```ts
+readonly quoteId?: string;
+```
+
+The id of the story quote whose placing threw, for `fetchStoryQuote`. Set on the errors of
+`placeStory` once a quote was given; `undefined` otherwise.
+
+#### Inherited from
+
+[`XoError`](XoError.md).[`quoteId`](XoError.md#quoteid)
 
 ***
 

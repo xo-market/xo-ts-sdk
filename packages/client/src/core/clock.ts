@@ -134,6 +134,16 @@ export class Clock {
     return Math.floor((local + this.#offsetMs) / 1000);
   }
 
+  /**
+   * The current server time in milliseconds, as {@link Clock.nowSec} reads it but not rounded:
+   * for a deadline that needs better than a second.
+   */
+  nowMs(): number {
+    const local = this.#now();
+    this.#resyncIfDue(local);
+    return local + this.#offsetMs;
+  }
+
   /** {@link Clock.nowSec} as a decimal string, the form that goes in an auth header. */
   nowSecString(): string {
     return String(this.nowSec());
