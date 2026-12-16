@@ -70,6 +70,10 @@ const RECONNECT_ANSWER_TIMEOUT_MS = 5_000;
  * from its other refusals of the auth frame ("user channel subscribe failed: engine
  * unavailable", the subscription limit), which are not about the credentials.
  */
+/** The gateway's answer when the subscribe/unsubscribe bucket is empty. */
+const SUBSCRIPTION_RATE_LIMIT = /^subscription rate limit exceeded\b/i;
+/** How long the bucket needs to refill (10 a second) before the subscription is sent again. */
+const SUBSCRIPTION_RATE_LIMIT_WAIT_MS = 1_000;
 const CREDENTIAL_REFUSAL = /^user channel auth\b/;
 /** How many credential values (three per set) a user channel keeps scrubbing after a rotation. */
 const MAX_SCRUBBED_VALUES = 9;
@@ -766,7 +770,14 @@ class Channel<E extends { type: string }> {
         { code, service: 'orderbook' },
       ),
     );
-    conn.ws.reconnect(code);
+    // The subscribe bucket (burst 100, 10 a second) is empty: resending the whole subscription
+    // at once would spend more of it, so wait for it to refill.
+    conn.ws.reconnect(
+      code,
+      SUBSCRIPTION_RATE_LIMIT.test(message)
+        ? SUBSCRIPTION_RATE_LIMIT_WAIT_MS
+        : 0,
+    );
   }
 
   /** A gateway message, without our credentials or an API key, and cut to 200 characters. */

@@ -469,6 +469,26 @@ describe('close code 1008 (max_ws_connections_exceeded)', () => {
     await waitUntil(() => log.opens === 2, 'reconnect after the floor');
   });
 
+  test('a 1008 for another reason (tier_resolution_failed) is ws_server_error and gets no 1 s floor', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    server = await startWsServer();
+    const { ws, log } = build({ random: () => 0 });
+    ws.start();
+    const first = await server.accept();
+    await waitUntil(() => log.opens === 1, 'open');
+
+    first.closeWith(1008, 'tier_resolution_failed');
+    await waitUntil(() => log.closes.length === 1, 'the close');
+    expect(log.errors).toHaveLength(1);
+    expect(log.errors[0]).toBeInstanceOf(XoError);
+    expect(log.errors[0]?.code).toBe('ws_server_error');
+    expect(log.errors[0]?.message).toContain('tier_resolution_failed');
+
+    vi.advanceTimersByTime(1);
+    await server.accept();
+    await waitUntil(() => log.opens === 2, 'reconnect without the floor');
+  });
+
   test('repeated 1008s keep the floor and keep doubling', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     server = await startWsServer({

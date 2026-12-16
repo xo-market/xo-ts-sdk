@@ -1617,6 +1617,25 @@ describe('frames', () => {
     expect(log.events).toEqual([]);
   });
 
+  test('a subscription rate limit answer backs off for at least a second instead of reconnecting at once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { r, log, conn } = await marketConn({
+      connection: { random: () => 0 },
+    });
+    sendFrame(conn, {
+      type: 'error',
+      message: 'subscription rate limit exceeded',
+    });
+    await waitUntil(() => log.errors.length === 1, 'the refusal');
+    expect(log.errors[0]?.code).toBe('ws_server_error');
+    vi.advanceTimersByTime(999);
+    await settle();
+    expect(r.server.connections).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    await r.server.accept();
+    expect(r.server.connections).toHaveLength(2);
+  });
+
   test('a second trading_state_changed snapshot on a socket means the gateway dropped events: ws_events_dropped', async () => {
     const { r, log, conn } = await marketConn();
     // Every connection starts with a snapshot. After a broadcast lag the gateway sends

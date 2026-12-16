@@ -731,6 +731,18 @@ describe('postOrder', () => {
     expect(result.orderHash).toBe(r.trading.orders[0]?.hash);
   });
 
+  test("the gateway's uniform wrong-credential answer re-derives the key exactly once", async () => {
+    const r = rig();
+    const failing = failFirst(r.trading, 'POST /order', 1, () =>
+      HttpResponse.json({ error: 'invalid API credentials' }, { status: 401 }),
+    );
+    const result = await r.client.placeOrder(limit());
+    expect(hits(r.trading, 'POST /order')).toHaveLength(2);
+    expect(failing.count()).toBe(2);
+    expect(signed(r.signer, 'ClobAuth')).toBe(2);
+    expect(result.orderHash).toBe(r.trading.orders[0]?.hash);
+  });
+
   test('a second 401 is thrown, still with no re-sign', async () => {
     const r = rig();
     failFirst(r.trading, 'POST /order', 5, () =>
