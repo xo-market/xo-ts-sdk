@@ -32,6 +32,8 @@
 
 ## 0.6.1
 
+Not published to npm: these changes ship in 0.7.0.
+
 ### Patch Changes
 
 - e0ee267: Market orders that wait for liquidity now work end to end.
