@@ -35,6 +35,7 @@ import {
   UserInputError,
   XoError,
 } from '../../src/core/errors';
+import { DEFAULT_TIMEOUT_MS } from '../../src/core/requestOptions';
 import { type AuthProvider, Transport } from '../../src/core/transport';
 import type { OrderHash } from '../../src/core/types';
 import {
@@ -49,6 +50,7 @@ import {
   OrderbookClient,
   PlacementError,
 } from '../../src/orderbook/client';
+import { MARKET_ORDER_TIMEOUT_MS } from '../../src/orderbook/trading';
 import { resolveTradingIdentity } from '../../src/wallet/identity';
 import type { InternalSigner } from '../../src/wallet/signer';
 import {
@@ -819,6 +821,59 @@ describe('postOrder', () => {
     expect(body.postOnly).toBe(false);
     expect(market.orderHash).toBe(market.orderID);
     expect(signed(r.signer, 'Order')).toBe(2);
+  });
+
+  test('market order: a held answer longer than the default timeout still resolves', async () => {
+    // The order book can hold a market order's answer for its taker delay and its wait for
+    // liquidity; the transport's default timeout here is 50 ms, the answer comes after 400.
+    const r = rig({ timeoutMs: 50 });
+    const order = await r.client.createMarketOrder({
+      tokenId: TOKEN_YES,
+      side: 'BUY',
+      amount: '2',
+    });
+    server.use(
+      http.post(`${BASE}/order`, async () => {
+        await delay(400);
+        return HttpResponse.json({
+          success: true,
+          errorMsg: null,
+          makingAmount: '2000000',
+          takingAmount: '4000000',
+          orderID: order.orderHash,
+          status: 'matched',
+          transactionsHashes: [],
+          tradeIds: [`0x${'7a'.repeat(32)}`],
+        });
+      }),
+    );
+    const result = await r.client.postOrder(order);
+    expect(result.status).toBe('matched');
+    expect(result.orderHash).toBe(order.orderHash);
+  });
+
+  test('market orders (FAK, FOK) are sent with MARKET_ORDER_TIMEOUT_MS; limit orders keep the default', async () => {
+    expect(MARKET_ORDER_TIMEOUT_MS).toBe(45_000);
+    const r = rig();
+    const fak = await r.client.createMarketOrder({
+      tokenId: TOKEN_YES,
+      side: 'BUY',
+      amount: '2',
+    });
+    const fok = await r.client.createMarketOrder({
+      tokenId: TOKEN_YES,
+      side: 'BUY',
+      amount: '3',
+      type: 'FOK',
+    });
+    const gtc = await r.client.createOrder(limit());
+    const timeouts = vi.spyOn(AbortSignal, 'timeout');
+    await r.client.postOrder(fak);
+    expect(timeouts.mock.calls.at(-1)).toEqual([MARKET_ORDER_TIMEOUT_MS]);
+    await r.client.postOrder(fok);
+    expect(timeouts.mock.calls.at(-1)).toEqual([MARKET_ORDER_TIMEOUT_MS]);
+    await r.client.postOrder(gtc);
+    expect(timeouts.mock.calls.at(-1)).toEqual([DEFAULT_TIMEOUT_MS]);
   });
 
   test('a smart wallet places as the smart wallet (the fake checks EIP-1271)', async () => {
@@ -1973,13 +2028,7 @@ describe('errors after signing carry orderHash and mayHaveLanded', () => {
         return HttpResponse.json({});
       }),
     );
-    const error = (await caught(() =>
-      r.client.placeMarketOrder({
-        tokenId: TOKEN_YES,
-        side: 'BUY',
-        amount: '2',
-      }),
-    )) as XoError;
+    const error = (await caught(() => r.client.placeOrder(limit()))) as XoError;
     expect(error).toBeInstanceOf(TimeoutError);
     expect(error.mayHaveLanded).toBe(true);
     expect(error.orderHash).toMatch(/^0x[0-9a-f]{64}$/);
@@ -2538,6 +2587,37 @@ describe('reconcileOrder', () => {
     }
     await invalid(() => r.client.reconcileOrder(hash, { pages: 2 } as never));
     expect(r.trading.calls).toEqual([]);
+  });
+
+  test('a market order waiting for liquidity: getOrder reads WAITING (strictly), reconcileOrder says resting', async () => {
+    const r = rig();
+    const hash = `0x${'ec'.repeat(32)}`;
+    r.trading.override = (route) =>
+      route === 'GET /data/order/{id}'
+        ? HttpResponse.json({
+            id: hash,
+            market: CONDITION_A,
+            outcome: 'YES',
+            side: 'BUY',
+            price: '0.999',
+            original_size: '1.001001',
+            size_matched: '0',
+            status: 'WAITING',
+            created_at: 1797437621,
+            order_hash: hash,
+            asset_id: TOKEN_YES,
+            maker_address: OWNER.toLowerCase(),
+            owner: '08cf6c59-27bf-56aa-a6da-ed91b68e5aac',
+            expiration: '0',
+            order_type: 'FAK',
+            wait_expires_at: '1797437621776',
+          })
+        : undefined;
+    const order = await r.client.getOrder(hash);
+    expect(order.status).toBe('WAITING');
+    expect(order.wait_expires_at).toBe('1797437621776');
+    const found = await r.client.reconcileOrder(hash);
+    expect(found.state).toBe('resting');
   });
 
   test('an error other than a 404 from the order lookup is thrown', async () => {

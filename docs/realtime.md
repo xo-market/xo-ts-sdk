@@ -48,9 +48,11 @@ for await (const event of handle) {
 }
 ```
 
-An order's `kind` is `PLACEMENT`, `UPDATE` (a fill), `CANCELLATION` or `REJECTED`. A trade's
-`status` goes from `MATCHED` through `MINED` to `CONFIRMED`, or to `FAILED` if the fill was
-undone.
+An order's `kind` is `PLACEMENT`, `UPDATE` (a fill), `CANCELLATION` or `REJECTED`. A market
+order that waits for liquidity arrives as a `PLACEMENT` with `status: 'WAITING'` and
+`waitExpiresAt`, and its wait ends with an `UPDATE` (`reason: 'filled'`) or a `CANCELLATION`
+(`reason`, such as `'wait_expired'`). A trade's `status` goes from `MATCHED` through `MINED` to
+`CONFIRMED`, or to `FAILED` if the fill was undone.
 
 Open one long-lived `user` stream per process and share it. Each takes one of your account's
 WebSocket slots.

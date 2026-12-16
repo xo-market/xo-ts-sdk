@@ -416,10 +416,27 @@ const placedAmount = z.string().transform((value) => value as RawUnitsString);
 const placedOrderId = z.string().transform((value) => value as OrderHash);
 
 /**
- * `status` of a placement: `'live'` (resting), `'matched'` (filled) or `'delayed'` (neither
- * resting nor filled: in the gateway's words "queued / FOK fail / not yet matched").
+ * `status` of a placement: `'live'` (resting), `'matched'` (filled completely) or `'delayed'`
+ * (neither: a FOK that could not fill completely, or a FAK whose rest was dropped, after any
+ * wait for liquidity ended). The gateway answers once its taker delay and that wait are over,
+ * so a `'delayed'` order does not fill further: what filled is in `makingAmount`,
+ * `takingAmount` and `tradeIds`.
  */
 export type PlaceOrderStatus = 'live' | 'matched' | 'delayed' | (string & {});
+
+/**
+ * Why a FAK that was to wait for liquidity did not wait: `'partial_fill'` (its first match
+ * filled part of it), `'dust'` (what was left was too small), `'cap_user'`, `'cap_market'` or
+ * `'cap_global'` (too many orders already wait), or `'disabled'`.
+ */
+export type WaitSkipReason =
+  | 'dust'
+  | 'cap_user'
+  | 'cap_market'
+  | 'cap_global'
+  | 'partial_fill'
+  | 'disabled'
+  | (string & {});
 
 /** `POST /order`, as the gateway answers it. */
 export interface PlaceOrderResponse {
@@ -435,6 +452,8 @@ export interface PlaceOrderResponse {
   status: PlaceOrderStatus;
   transactionsHashes: string[];
   tradeIds: string[];
+  /** Sent only for a FAK that was to wait for liquidity and did not. */
+  waitSkipped?: WaitSkipReason;
 }
 
 export const PlaceOrderResponseSchema = defineSchema<PlaceOrderResponse>(
@@ -448,6 +467,14 @@ export const PlaceOrderResponseSchema = defineSchema<PlaceOrderResponse>(
       status: enumOf(['live', 'matched', 'delayed']),
       transactionsHashes: z.array(z.string()),
       tradeIds: z.array(z.string()),
+      waitSkipped: enumOf([
+        'dust',
+        'cap_user',
+        'cap_market',
+        'cap_global',
+        'partial_fill',
+        'disabled',
+      ]).optional(),
     }),
 );
 
@@ -539,7 +566,8 @@ export interface OpenOrder {
   /** Shares, as a decimal string. */
   original_size: DecimalString;
   size_matched: DecimalString;
-  status: 'LIVE' | 'MATCHED' | (string & {});
+  /** `'WAITING'`: a FAK held by the gateway while it waits for liquidity (see `wait_expires_at`). */
+  status: 'LIVE' | 'MATCHED' | 'WAITING' | (string & {});
   /** Unix seconds. */
   created_at: number;
   order_hash: OrderHash;
@@ -558,6 +586,8 @@ export interface OpenOrder {
    * `'GTC'`: the orderbook ends it when the market ends (see `expiration`).
    */
   order_type: 'GTC' | 'GTD' | 'FOK' | 'FAK' | (string & {});
+  /** Unix milliseconds as a decimal string: when the wait ends. Sent only while `'WAITING'`. */
+  wait_expires_at?: string;
 }
 
 const openOrder = (obj: ObjFactory, enumOf: EnumFactory) =>
@@ -569,7 +599,7 @@ const openOrder = (obj: ObjFactory, enumOf: EnumFactory) =>
     price: decimal,
     original_size: decimal,
     size_matched: decimal,
-    status: enumOf(['LIVE', 'MATCHED']),
+    status: enumOf(['LIVE', 'MATCHED', 'WAITING']),
     created_at: z.number().int().nonnegative(),
     order_hash: orderHash,
     asset_id: z.string(),
@@ -577,6 +607,7 @@ const openOrder = (obj: ObjFactory, enumOf: EnumFactory) =>
     owner: z.string(),
     expiration: z.string(),
     order_type: enumOf(['GTC', 'GTD', 'FOK', 'FAK']),
+    wait_expires_at: z.string().optional(),
   });
 
 export const OpenOrderSchema = defineSchema<OpenOrder>((obj, enumOf) =>

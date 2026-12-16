@@ -192,7 +192,11 @@ export interface OrderEventBase extends Stamped {
   market: string;
 }
 
-/** `order` with the gateway's `type: "PLACEMENT"`: the order rests on the book. */
+/**
+ * `order` with the gateway's `type: "PLACEMENT"`: the order rests on the book (`'LIVE'`), or
+ * a FAK that filled nothing at once waits for liquidity (`'WAITING'`, with `wait_expires_at`
+ * and without `expiration` and `created_at`).
+ */
 export interface OrderPlacementEvent extends OrderEventBase {
   /** The gateway's `type`, renamed: `type` is the event's name. */
   kind: 'PLACEMENT';
@@ -203,21 +207,25 @@ export interface OrderPlacementEvent extends OrderEventBase {
   original_size: DecimalString;
   size_matched: DecimalString;
   price: DecimalString;
-  status: 'LIVE' | (string & {});
+  status: 'LIVE' | 'WAITING' | (string & {});
   outcome: 'YES' | 'NO' | (string & {});
   order_type: 'GTC' | 'GTD' | 'FOK' | 'FAK' | (string & {});
-  /** Unix seconds, `"0"` for none. */
-  expiration: string;
-  /** Unix seconds. */
-  created_at: number;
+  /** Unix seconds, `"0"` for none. Not sent while `'WAITING'`. */
+  expiration?: string;
+  /** Unix seconds. Not sent while `'WAITING'`. */
+  created_at?: number;
   /** Unix milliseconds, as a string. */
   last_update: string;
+  /** Unix milliseconds, as a string: when the wait ends. Sent only while `'WAITING'`. */
+  wait_expires_at?: string;
 }
 
 /**
  * `order` with `type: "UPDATE"`: a fill. `status: 'LIVE'` while
  * part of the order still rests; `'MATCHED'` when it is fully filled (the terminal frame,
- * `size_matched === original_size`).
+ * `size_matched === original_size`). A waiting FAK sends `'WAITING'` while it waits, and
+ * `'MATCHED'` with `reason: "filled"` when its wait ends in a fill, which can be partial
+ * (`size_matched` below `original_size`; the rest is dropped).
  */
 export interface OrderUpdateEvent extends OrderEventBase {
   kind: 'UPDATE';
@@ -227,11 +235,19 @@ export interface OrderUpdateEvent extends OrderEventBase {
   original_size: DecimalString;
   size_matched: DecimalString;
   price: DecimalString;
-  status: 'LIVE' | 'MATCHED' | (string & {});
+  status: 'LIVE' | 'MATCHED' | 'WAITING' | (string & {});
   outcome: 'YES' | 'NO' | (string & {});
+  /** Unix milliseconds, as a string. Sent with the frames of a waiting FAK. */
+  last_update?: string;
+  /** Why the wait of a FAK ended: `"filled"`. */
+  reason?: string;
 }
 
-/** `order` with `type: "CANCELLATION"`: explicit, mass, expiry, market close. */
+/**
+ * `order` with `type: "CANCELLATION"`: explicit, mass, expiry, market close, and the end of a
+ * FAK's wait for liquidity without a fill (`reason`, such as `"wait_expired"`, with
+ * `original_size` and `size_matched`).
+ */
 export interface OrderCancellationEvent extends OrderEventBase {
   kind: 'CANCELLATION';
   id: string;
@@ -241,6 +257,12 @@ export interface OrderCancellationEvent extends OrderEventBase {
   outcome: 'YES' | 'NO' | (string & {});
   status: 'CANCELED' | (string & {});
   last_update: string;
+  /** Why a FAK's wait ended, such as `"wait_expired"`. Not sent for other cancels. */
+  reason?: string;
+  /** Sent with `reason`. */
+  original_size?: DecimalString;
+  /** Sent with `reason`. */
+  size_matched?: DecimalString;
 }
 
 /**
@@ -484,12 +506,14 @@ const OrderPlacementSchema = defineSchema<OrderWire<OrderPlacementEvent>>(
       original_size: text,
       size_matched: text,
       price: text,
-      status: enumOf(['LIVE']),
+      status: enumOf(['LIVE', 'WAITING']),
       outcome: enumOf(outcomes),
       order_type: enumOf(['GTC', 'GTD', 'FOK', 'FAK']),
-      expiration: text,
-      created_at: z.number().int().nonnegative(),
+      // A waiting FAK's PLACEMENT has neither.
+      expiration: text.optional(),
+      created_at: z.number().int().nonnegative().optional(),
       last_update: text,
+      wait_expires_at: digits.optional(),
       timestamp: digits,
     }),
 );
@@ -508,8 +532,10 @@ const OrderUpdateSchema = defineSchema<OrderWire<OrderUpdateEvent>>(
       original_size: text,
       size_matched: text,
       price: text,
-      status: enumOf(['LIVE', 'MATCHED']),
+      status: enumOf(['LIVE', 'MATCHED', 'WAITING']),
       outcome: enumOf(outcomes),
+      last_update: text.optional(),
+      reason: text.optional(),
       timestamp: digits,
     }),
 );
@@ -529,6 +555,9 @@ const OrderCancellationSchema = defineSchema<OrderWire<OrderCancellationEvent>>(
       outcome: enumOf(outcomes),
       status: enumOf(['CANCELED']),
       last_update: text,
+      reason: text.optional(),
+      original_size: text.optional(),
+      size_matched: text.optional(),
       timestamp: digits,
     }),
 );

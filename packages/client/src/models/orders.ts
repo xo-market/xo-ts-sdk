@@ -15,6 +15,7 @@ import type {
 import {
   addressOf,
   conditionIdOf,
+  isoFromMillisecondDigits,
   isoFromSeconds,
   requireIso,
   tokenIdOf,
@@ -34,8 +35,11 @@ export type { SignedOrder } from '../orderbook/builder';
  *
  * - `LIVE`: nothing has filled yet.
  * - `MATCHED`: some of it has filled (see {@link OpenOrder.sizeMatched}).
+ * - `WAITING`: a market order held by the order book, its answer pending: it filled nothing
+ *   at once and waits for liquidity until {@link OpenOrder.waitExpiresAt}. When the wait ends
+ *   it has filled, or what is left of it is dropped; it never rests on the book.
  */
-export type OpenOrderStatus = 'LIVE' | 'MATCHED' | (string & {});
+export type OpenOrderStatus = 'LIVE' | 'MATCHED' | 'WAITING' | (string & {});
 
 /**
  * An order of the account that rests on the book.
@@ -68,6 +72,11 @@ export type OpenOrder = {
   expiration: string | null;
   /** When the order was placed, as an ISO 8601 time. */
   createdAt: string;
+  /**
+   * When the wait of a `WAITING` order ends, as an ISO 8601 time. `null` for an order that
+   * does not wait.
+   */
+  waitExpiresAt: string | null;
   /** The address that placed the order. */
   makerAddress: Address;
 };
@@ -78,10 +87,14 @@ export type OpenOrder = {
  * - `live`: the order rests on the book. Part of it may have filled at once (see
  *   {@link AcceptedOrderResponse.tradeIds}).
  * - `matched`: the order filled completely at once.
- * - `delayed`: the order is held for the taker delay and can still fill. What has filled so
- *   far is in `makingAmount`, `takingAmount` and `tradeIds`. To see the rest, read the
- *   account's trades with `listAccountTrades`, or look the order up with
- *   `reconcileOrder({ orderHash })`.
+ * - `delayed`: the order neither rests nor filled completely, and is done: a `FOK` that could
+ *   not fill completely, or a `FAK` (a market order) whose rest was dropped. XO answers a
+ *   single placement only once its taker delay, and a market order's wait for liquidity, are
+ *   over, so such an order fills no further. What filled is in `makingAmount`, `takingAmount`
+ *   and `tradeIds`; a market order that filled nothing answers `delayed` with `"0"` and no
+ *   trades, and is no longer open. In a batch (`postOrders`, `postOrderBatch`), `delayed`
+ *   is any order that neither rests nor filled completely: read the account's trades with
+ *   `listAccountTrades`, or look the order up with `reconcileOrder({ orderHash })`.
  */
 export type OrderPostStatus = 'live' | 'matched' | 'delayed' | (string & {});
 
@@ -124,6 +137,22 @@ export type AcceptedOrderResponse = {
    * `null` when XO did not report them, as for {@link AcceptedOrderResponse.tradeIds}.
    */
   transactionsHashes: Hex[] | null;
+  /**
+   * Why a market order (`FAK`) did not wait for liquidity for what it could not fill at once,
+   * so that rest was dropped: `partial_fill` (it filled part of it at once), `dust` (what was
+   * left was too small), `cap_user`, `cap_market` or `cap_global` (too many orders already
+   * wait), or `disabled`. A reason added later reads as its own string. `null` when XO gave
+   * none, which is the case for every other order, and for every order posted in a batch.
+   */
+  waitSkipped:
+    | 'partial_fill'
+    | 'dust'
+    | 'cap_user'
+    | 'cap_market'
+    | 'cap_global'
+    | 'disabled'
+    | (string & {})
+    | null;
 };
 
 /** The codes of {@link OrderRejectionCode}, in a list. */
@@ -153,7 +182,8 @@ export const ORDER_REJECTION_CODES = [
  * - `size_below_minimum`: fewer shares than the smallest order.
  * - `notional_below_minimum`: too small in dollars at this price.
  * - `price_out_of_range`: the price is outside 0.001 to 0.999.
- * - `invalid_expiration`: the expiration is missing, in the past or too soon.
+ * - `invalid_expiration`: the expiration is missing, in the past or too soon, or the signed
+ *   order has expired.
  * - `market_not_active`: the market is not open for orders: not started, paused or over.
  * - `market_not_found`: XO has no market for this token.
  * - `insufficient_balance`: not enough USDC for the order.
@@ -204,7 +234,7 @@ const REFUSAL_RULES: ReadonlyArray<
   ['price_out_of_range', /invalid price tick|price tick out of range/i],
   [
     'invalid_expiration',
-    /expiration (is in the past|too large)|requires non-zero expiration/i,
+    /expiration (is in the past|too large)|requires non-zero expiration|signed order expired/i,
   ],
   [
     'market_not_active',
@@ -259,8 +289,7 @@ export function toRejectedOrderResponse(
  *
  * An answer with `success: false` is a refusal: its `errorMsg` becomes the `message` and its
  * {@link orderRejectionCode} the `code`. Every other answer is accepted as it is, a `delayed`
- * one with nothing filled included: such an order is held for the taker delay and can still
- * fill.
+ * one with nothing filled included: such an order is done, and nothing of it was refused.
  *
  * @param raw The answer to the placement.
  * @param orderHash The hash of the signed order, computed before it was sent.
@@ -288,6 +317,7 @@ export function toOrderResponse(
     transactionsHashes: raw.transactionsHashes.filter((hash): hash is Hex =>
       isHash(hash),
     ),
+    waitSkipped: raw.waitSkipped ?? null,
   };
 }
 
@@ -316,6 +346,7 @@ export function toOpenOrder(raw: RawOpenOrder): OpenOrder {
     orderType: raw.order_type as OrderType,
     expiration: expirationOf(raw.expiration),
     createdAt: requireIso(raw.created_at, 'createdAt'),
+    waitExpiresAt: isoFromMillisecondDigits(raw.wait_expires_at),
     makerAddress: addressOf(raw.maker_address),
   };
 }
@@ -426,6 +457,7 @@ export function toBatchOrderResponse(
     takingAmount: null,
     tradeIds: null,
     transactionsHashes: null,
+    waitSkipped: null,
   };
 }
 
@@ -465,7 +497,9 @@ export function toCancelOrdersResponse(
  * Where an order that may have been placed is:
  *
  * - `resting`: it is open, on the book or held for the taker delay, possibly partly filled
- *   (see {@link OpenOrder.sizeMatched}). It can be cancelled.
+ *   (see {@link OpenOrder.sizeMatched}). It can be cancelled. A market order that waits for
+ *   liquidity is `resting` too, with the status `WAITING`: its wait ends by
+ *   {@link OpenOrder.waitExpiresAt}, and then it has filled or is gone, so look again then.
  * - `traded`: it is no longer open, and it traded: these are its trades among the account's
  *   latest ones.
  * - `not_found`: neither, as far as the lookups reached. This is not proof that it was not

@@ -357,6 +357,17 @@ function pairOps(
 /** How long a market's tick size is reused for building orders. */
 export const TICK_SIZE_TTL_MS = 300_000;
 
+/**
+ * How long the answer to a market order (`FAK` or `FOK`) is waited for. The order book can
+ * hold that answer for its taker delay, and a `FAK` that filled nothing at once for a wait for
+ * liquidity of at most 30 seconds, plus a second of grace. This is that longest wait plus a
+ * margin of 15 seconds. Limit orders keep the transport's default timeout.
+ */
+export const MARKET_ORDER_TIMEOUT_MS = 45_000;
+
+/** The order types of a market order, whose answer can be held (see `MARKET_ORDER_TIMEOUT_MS`). */
+const HELD_ORDER_TYPES: ReadonlySet<string> = new Set(['FAK', 'FOK']);
+
 export class Trading {
   readonly #deps: OrderbookDeps;
   /** The exchange nonce per maker (lower case): a pending or settled read. */
@@ -393,6 +404,9 @@ export class Trading {
         body: placeBody(checked),
         auth: 'orderbook',
         retry: 'none',
+        ...(HELD_ORDER_TYPES.has(checked.orderType)
+          ? { timeoutMs: MARKET_ORDER_TIMEOUT_MS }
+          : {}),
       });
     } catch (error) {
       throw withPlacement(error, checked.orderHash, false);

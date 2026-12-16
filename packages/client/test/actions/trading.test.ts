@@ -180,6 +180,7 @@ describe('placeLimitOrder', () => {
       takingAmount: '0',
       tradeIds: [],
       transactionsHashes: [],
+      waitSkipped: null,
     });
     const posts = hits(trading, 'POST /order');
     expect(posts).toHaveLength(1);
@@ -701,6 +702,7 @@ describe('postOrders', () => {
         takingAmount: null,
         tradeIds: null,
         transactionsHashes: null,
+        waitSkipped: null,
       })),
     );
     expect(hits(trading, 'POST /orders')).toHaveLength(1);
@@ -769,6 +771,7 @@ describe('postOrders', () => {
         takingAmount: null,
         tradeIds: null,
         transactionsHashes: null,
+        waitSkipped: null,
       },
     ]);
     expect(wireStyleKeys(JSON.parse(JSON.stringify(error)))).toEqual([]);
@@ -918,6 +921,7 @@ describe('postOrders', () => {
         takingAmount: null,
         tradeIds: null,
         transactionsHashes: null,
+        waitSkipped: null,
       })),
     );
     expect(wireStyleKeys(JSON.parse(JSON.stringify(error)))).toEqual([]);
@@ -1012,6 +1016,7 @@ describe('postOrderBatch', () => {
             takingAmount: null,
             tradeIds: null,
             transactionsHashes: null,
+            waitSkipped: null,
           },
         ],
       },
@@ -1143,6 +1148,7 @@ describe('postOrderBatch', () => {
             takingAmount: null,
             tradeIds: null,
             transactionsHashes: null,
+            waitSkipped: null,
           },
         ],
       },

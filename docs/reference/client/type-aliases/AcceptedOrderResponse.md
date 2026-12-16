@@ -96,3 +96,25 @@ transactionsHashes: Hex[] | null;
 The settlement transactions of the fills made at placement. Settlement happens after the
 match, so this can be empty even when the order filled: read the trades for the hashes.
 `null` when XO did not report them, as for [AcceptedOrderResponse.tradeIds](#tradeids).
+
+***
+
+### waitSkipped
+
+```ts
+waitSkipped: 
+  | "partial_fill"
+  | "dust"
+  | "cap_user"
+  | "cap_market"
+  | "cap_global"
+  | "disabled"
+  | string & object
+  | null;
+```
+
+Why a market order (`FAK`) did not wait for liquidity for what it could not fill at once,
+so that rest was dropped: `partial_fill` (it filled part of it at once), `dust` (what was
+left was too small), `cap_user`, `cap_market` or `cap_global` (too many orders already
+wait), or `disabled`. A reason added later reads as its own string. `null` when XO gave
+none, which is the case for every other order, and for every order posted in a batch.

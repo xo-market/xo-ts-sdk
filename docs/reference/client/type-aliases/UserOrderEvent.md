@@ -25,7 +25,8 @@ The outcome token the order is for. `null` for `REJECTED`.
 expiration: string | null;
 ```
 
-When the order expires, as an ISO 8601 time. `null` when it does not, or for another kind.
+When the order expires, as an ISO 8601 time. `null` when it does not, for a market order
+that waits for liquidity, or for another kind.
 
 ***
 
@@ -85,7 +86,8 @@ How long the order lives. Given for `PLACEMENT`.
 originalSize: DecimalString | null;
 ```
 
-The shares the order was placed for. Given for `PLACEMENT` and `UPDATE`.
+The shares the order was placed for. Given for `PLACEMENT` and `UPDATE`, and for a
+`CANCELLATION` that ends a market order's wait.
 
 ***
 
@@ -125,7 +127,9 @@ The limit price, in dollars between 0 and 1. `null` for `REJECTED`.
 reason: string | null;
 ```
 
-Why the order was refused. Given for `REJECTED`.
+Why: for `REJECTED`, why the order was refused; for a `CANCELLATION` or an `UPDATE` that
+ends a market order's wait, how it ended, such as `'wait_expired'` or `'filled'`. `null`
+when XO gave no reason.
 
 ***
 
@@ -145,17 +149,25 @@ Whether the order buys or sells. `null` for `REJECTED`.
 sizeMatched: DecimalString | null;
 ```
 
-The shares that have filled so far. Given for `PLACEMENT` and `UPDATE`.
+The shares that have filled so far. Given for `PLACEMENT` and `UPDATE`, and for a
+`CANCELLATION` that ends a market order's wait.
 
 ***
 
 ### status
 
 ```ts
-status: "LIVE" | "MATCHED" | "CANCELED" | "REJECTED" | string & object;
+status: 
+  | "LIVE"
+  | "MATCHED"
+  | "WAITING"
+  | "CANCELED"
+  | "REJECTED"
+  | string & object;
 ```
 
-Where the order is: `LIVE` while some of it rests, `MATCHED` once all of it filled,
+Where the order is: `LIVE` while some of it rests, `MATCHED` once all of it filled (or a
+market order's wait ended in a fill), `WAITING` while a market order waits for liquidity,
 `CANCELED`, or `REJECTED`. A status added later reads as its own string.
 
 ***
@@ -187,3 +199,14 @@ type: "order";
 ```
 
 `'order'`.
+
+***
+
+### waitExpiresAt
+
+```ts
+waitExpiresAt: string | null;
+```
+
+When a market order's wait for liquidity ends, as an ISO 8601 time. Given for a
+`PLACEMENT` with `status: 'WAITING'`, else `null`.

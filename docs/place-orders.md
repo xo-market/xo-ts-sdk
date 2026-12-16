@@ -149,7 +149,12 @@ If `ok` is `false`, XO refused the order and nothing was placed. `code` says why
 | --- | --- |
 | `live` | It rests on the book. Part of it may have filled. |
 | `matched` | It filled completely. |
-| `delayed` | It waits out the [taker delay](/guides/taker-delay) and can still fill. |
+| `delayed` | It did not fill completely and is done: what filled is in `makingAmount`, `takingAmount` and `tradeIds`, and nothing more of it will fill. |
+
+XO answers once the order is past the [taker delay](/guides/taker-delay). A market order (`FAK`)
+that fills nothing at once can also wait a moment for liquidity first: while it waits, it reads
+as `WAITING` in your open orders, and its answer comes when the wait ends. `waitSkipped` says why
+a market order did not wait for what it could not fill.
 
 An order is sent once and never retried. If the call throws with `mayHaveLanded: true`, the order
 may be on the book. Look it up with [`reconcileOrder`](manage-orders.md#reconcile-an-order) before
