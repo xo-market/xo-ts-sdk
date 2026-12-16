@@ -21,6 +21,7 @@ import { type Position, toPosition, toPositions } from './account';
 import {
   addressOf,
   conditionIdOf,
+  isoFromMillisecondDigits,
   isoFromSeconds,
   tokenIdOf,
   unexpectedField,
@@ -232,10 +233,14 @@ export type MarketTopicEvent =
 /**
  * What happened to an order, in an {@link UserOrderEvent}:
  *
- * - `PLACEMENT`: the order rests on the book.
- * - `UPDATE`: some of it filled (`status: 'MATCHED'` once all of it has).
+ * - `PLACEMENT`: the order rests on the book, or, with `status: 'WAITING'`, a market order
+ *   that filled nothing at once waits for liquidity until `waitExpiresAt`.
+ * - `UPDATE`: some of it filled (`status: 'MATCHED'` once all of it has, or once a market
+ *   order's wait ended in a fill, with `reason: 'filled'`: that fill can be partial, and the
+ *   rest is dropped).
  * - `CANCELLATION`: it was cancelled: by you, by a mass cancel, by its expiry or by the market
- *   closing.
+ *   closing, or a market order's wait ended without a fill (`reason`, such as
+ *   `'wait_expired'`).
  * - `REJECTED`: it was refused before it rested, so it has no id.
  *
  * A kind added later reads as its own string.
@@ -270,20 +275,45 @@ export type UserOrderEvent = {
   price: DecimalString | null;
   /** The outcome the order is for, `YES` or `NO`. `null` for `REJECTED`. */
   outcome: 'YES' | 'NO' | (string & {}) | null;
-  /** The shares the order was placed for. Given for `PLACEMENT` and `UPDATE`. */
+  /**
+   * The shares the order was placed for. Given for `PLACEMENT` and `UPDATE`, and for a
+   * `CANCELLATION` that ends a market order's wait.
+   */
   originalSize: DecimalString | null;
-  /** The shares that have filled so far. Given for `PLACEMENT` and `UPDATE`. */
+  /**
+   * The shares that have filled so far. Given for `PLACEMENT` and `UPDATE`, and for a
+   * `CANCELLATION` that ends a market order's wait.
+   */
   sizeMatched: DecimalString | null;
   /**
-   * Where the order is: `LIVE` while some of it rests, `MATCHED` once all of it filled,
+   * Where the order is: `LIVE` while some of it rests, `MATCHED` once all of it filled (or a
+   * market order's wait ended in a fill), `WAITING` while a market order waits for liquidity,
    * `CANCELED`, or `REJECTED`. A status added later reads as its own string.
    */
-  status: 'LIVE' | 'MATCHED' | 'CANCELED' | 'REJECTED' | (string & {});
+  status:
+    | 'LIVE'
+    | 'MATCHED'
+    | 'WAITING'
+    | 'CANCELED'
+    | 'REJECTED'
+    | (string & {});
   /** How long the order lives. Given for `PLACEMENT`. */
   orderType: OrderType | null;
-  /** When the order expires, as an ISO 8601 time. `null` when it does not, or for another kind. */
+  /**
+   * When the order expires, as an ISO 8601 time. `null` when it does not, for a market order
+   * that waits for liquidity, or for another kind.
+   */
   expiration: string | null;
-  /** Why the order was refused. Given for `REJECTED`. */
+  /**
+   * When a market order's wait for liquidity ends, as an ISO 8601 time. Given for a
+   * `PLACEMENT` with `status: 'WAITING'`, else `null`.
+   */
+  waitExpiresAt: string | null;
+  /**
+   * Why: for `REJECTED`, why the order was refused; for a `CANCELLATION` or an `UPDATE` that
+   * ends a market order's wait, how it ended, such as `'wait_expired'` or `'filled'`. `null`
+   * when XO gave no reason.
+   */
   reason: string | null;
   /** The address that trades: the smart wallet, when one trades. */
   owner: Address;
@@ -501,6 +531,7 @@ export function toUserOrderEvent(raw: RawOrderEvent): UserOrderEvent {
       sizeMatched: null,
       orderType: null,
       expiration: null,
+      waitExpiresAt: null,
       reason: raw.reason,
     };
   }
@@ -511,7 +542,6 @@ export function toUserOrderEvent(raw: RawOrderEvent): UserOrderEvent {
     side: raw.side as OrderSide,
     price: raw.price,
     outcome: raw.outcome,
-    reason: null,
   };
   switch (raw.kind) {
     case 'PLACEMENT':
@@ -521,7 +551,11 @@ export function toUserOrderEvent(raw: RawOrderEvent): UserOrderEvent {
         sizeMatched: raw.size_matched,
         orderType: raw.order_type as OrderType,
         expiration:
-          raw.expiration === '0' ? null : isoFromSeconds(raw.expiration),
+          raw.expiration === undefined || raw.expiration === '0'
+            ? null
+            : isoFromSeconds(raw.expiration),
+        waitExpiresAt: isoFromMillisecondDigits(raw.wait_expires_at),
+        reason: null,
       };
     case 'UPDATE':
       return {
@@ -530,14 +564,18 @@ export function toUserOrderEvent(raw: RawOrderEvent): UserOrderEvent {
         sizeMatched: raw.size_matched,
         orderType: null,
         expiration: null,
+        waitExpiresAt: null,
+        reason: raw.reason ?? null,
       };
     default:
       return {
         ...order,
-        originalSize: null,
-        sizeMatched: null,
+        originalSize: raw.original_size ?? null,
+        sizeMatched: raw.size_matched ?? null,
         orderType: null,
         expiration: null,
+        waitExpiresAt: null,
+        reason: raw.reason ?? null,
       };
   }
 }

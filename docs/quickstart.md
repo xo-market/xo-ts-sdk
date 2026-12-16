@@ -57,8 +57,9 @@ const order = await client.placeMarketOrder({
 console.log(order.ok ? order.status : `Refused: ${order.code}`);
 ```
 
-`delayed` means the order waits out a short delay and can still fill. If the call throws, check
-with `reconcileOrder` before you place it again.
+`delayed` means the order did not fill completely and is done: what filled is in `makingAmount`
+and `takingAmount`, and nothing more of it will fill. If the call throws, check with
+`reconcileOrder` before you place it again.
 
 ## 5. Check your position
 

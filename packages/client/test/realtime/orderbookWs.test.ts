@@ -1479,6 +1479,39 @@ describe('frames', () => {
     expect(log.errors).toEqual([]);
   });
 
+  test('a market order waiting for liquidity: its PLACEMENT (no expiration, no created_at) and the CANCELLATION that ends the wait are events, strictly too', async () => {
+    const waiting = {
+      ...ORDER_PLACEMENT,
+      status: 'WAITING',
+      order_type: 'FAK',
+      wait_expires_at: MS,
+      expiration: undefined,
+      created_at: undefined,
+    };
+    const ended = {
+      ...ORDER_CANCELLATION,
+      original_size: '10',
+      size_matched: '0',
+      reason: 'wait_expired',
+    };
+    for (const strict of [false, true]) {
+      const { log, conn } = await userConn({ strict });
+      sendFrame(conn, waiting);
+      sendFrame(conn, ended);
+      await waitUntil(() => log.events.length === 2, 'two events');
+      expect(log.errors).toEqual([]);
+      expect(log.events).toMatchObject([
+        {
+          type: 'order',
+          kind: 'PLACEMENT',
+          status: 'WAITING',
+          wait_expires_at: MS,
+        },
+        { type: 'order', kind: 'CANCELLATION', reason: 'wait_expired' },
+      ]);
+    }
+  });
+
   test('an order kind or trade status the SDK does not know is an unknown event too', async () => {
     const { log, conn } = await userConn();
     const expired = { ...ORDER_PLACEMENT, type: 'EXPIRED' };

@@ -105,6 +105,18 @@ export function isoFromMilliseconds(value: number): string | null {
 }
 
 /**
+ * Unix milliseconds given as digits, as an ISO 8601 time. `null` when the value is not given,
+ * is not digits, or is too far from today for a date.
+ */
+export function isoFromMillisecondDigits(
+  value: string | undefined,
+): string | null {
+  return value !== undefined && /^\d+$/.test(value)
+    ? isoFromMilliseconds(Number(value))
+    : null;
+}
+
+/**
  * {@link isoFromMilliseconds} for a field that must have a time.
  *
  * @throws {UnexpectedResponseError} When the value is not a time.

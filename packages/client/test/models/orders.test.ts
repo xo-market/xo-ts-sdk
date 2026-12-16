@@ -102,6 +102,7 @@ describe('toOrderResponse: an accepted order', () => {
       takingAmount: '1',
       tradeIds: ['7', '8'],
       transactionsHashes: [],
+      waitSkipped: null,
     });
   });
 
@@ -322,6 +323,10 @@ const REFUSALS: Array<[code: OrderRejectionCode, message: string]> = [
     'GTD order requires non-zero expiration in signed order',
   ],
   ['invalid_expiration', 'GTD expiration too large for u64'],
+  [
+    'invalid_expiration',
+    'signed order expired (expiration=1797437000, now=1797437621)',
+  ],
   ['market_not_active', 'market is not active (status: Paused)'],
   ['market_not_active', 'market is not active (status: MarketPaused)'],
   [
@@ -459,6 +464,7 @@ describe('toOrderResponse: a delayed order is not a refusal', () => {
       takingAmount: '0',
       tradeIds: [],
       transactionsHashes: [],
+      waitSkipped: null,
     });
   });
 
@@ -527,6 +533,7 @@ describe('toOpenOrder', () => {
       orderType: OrderType.GTC,
       expiration: null,
       createdAt: '2027-01-15T08:00:00.000Z',
+      waitExpiresAt: null,
       makerAddress: getAddress(MAKER),
     });
   });
@@ -548,6 +555,7 @@ describe('toOpenOrder', () => {
         'orderType',
         'expiration',
         'createdAt',
+        'waitExpiresAt',
         'makerAddress',
       ].sort(),
     );
@@ -724,6 +732,7 @@ describe('toBatchOrderResponse: one order of a batch', () => {
       takingAmount: null,
       tradeIds: null,
       transactionsHashes: null,
+      waitSkipped: null,
     });
   });
 

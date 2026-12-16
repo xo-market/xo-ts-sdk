@@ -673,8 +673,11 @@ export class OrderbookClient {
    * `orderIdMismatch: true`.
    *
    * An order that did not fill is a **result**, not an error: a FOK or FAK that found no
-   * liquidity answers `status: 'delayed'` (or `success: false` with an `errorMsg`). The
-   * result is the gateway's answer plus the locally computed `orderHash`.
+   * liquidity answers `status: 'delayed'` (or `success: false` with an `errorMsg`), once its
+   * taker delay and any wait for liquidity are over, so it fills no further. A FAK or FOK is
+   * sent with a timeout of `MARKET_ORDER_TIMEOUT_MS` (45 s), since the gateway can hold its
+   * answer that long; other orders keep the transport's timeout. The result is the gateway's
+   * answer plus the locally computed `orderHash`.
    *
    * The SDK does not handle duplicates: the same signed order sent again is refused with a
    * 400 `RequestRejectedError` whose only detail is prose, and the SDK never branches on it.

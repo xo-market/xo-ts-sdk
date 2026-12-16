@@ -18,7 +18,9 @@ type ReconciledOrder =
 Where an order that may have been placed is:
 
 - `resting`: it is open, on the book or held for the taker delay, possibly partly filled
-  (see [OpenOrder.sizeMatched](OpenOrder.md#sizematched)). It can be cancelled.
+  (see [OpenOrder.sizeMatched](OpenOrder.md#sizematched)). It can be cancelled. A market order that waits for
+  liquidity is `resting` too, with the status `WAITING`: its wait ends by
+  [OpenOrder.waitExpiresAt](OpenOrder.md#waitexpiresat), and then it has filled or is gone, so look again then.
 - `traded`: it is no longer open, and it traded: these are its trades among the account's
   latest ones.
 - `not_found`: neither, as far as the lookups reached. This is not proof that it was not

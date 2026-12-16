@@ -138,3 +138,14 @@ status: OpenOrderStatus;
 ```
 
 Where the order is.
+
+***
+
+### waitExpiresAt
+
+```ts
+waitExpiresAt: string | null;
+```
+
+When the wait of a `WAITING` order ends, as an ISO 8601 time. `null` for an order that
+does not wait.

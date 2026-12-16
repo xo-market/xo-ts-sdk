@@ -520,8 +520,10 @@ export interface SecureClient extends PublicClient {
    * again.
    *
    * The result says what XO answered. `{ ok: true }` when XO accepted the order, with its
-   * `orderId`, its `status` (`live` when it rests, `matched` when it filled at once, `delayed`
-   * while it waits out the taker delay, when it can still fill) and what filled at once.
+   * `orderId`, its `status` (`live` when it rests, `matched` when it filled completely at once,
+   * `delayed` when it neither rests nor filled completely, and fills no further) and what
+   * filled at once. XO answers once the order is past its taker delay, a short hold of an
+   * order that would trade at once.
    * `{ ok: false, code, message }` when XO refused it: nothing was placed, and `code` says why,
    * such as `insufficient_balance` or `trading_paused`. Both carry the order's `orderHash`.
    *
@@ -548,9 +550,16 @@ export interface SecureClient extends PublicClient {
 
   /**
    * Builds, signs and sends a market order, once: see {@link createMarketOrder} for the order
-   * and {@link placeLimitOrder} for the result. A taker order often answers `status: 'delayed'`:
-   * it waits out the taker delay and can still fill, so it is not a refusal. Read what filled
-   * with {@link listAccountTrades}, or look the order up with {@link reconcileOrder}.
+   * and {@link placeLimitOrder} for the result. XO answers after the taker delay and, for a
+   * `FAK` that filled nothing at once, after a wait for liquidity of at most 30 seconds; the
+   * answer is waited for up to 45 seconds. While it waits, the order lists with the status
+   * `WAITING`.
+   *
+   * A market order that did not fill completely answers `status: 'delayed'`. It is not a
+   * refusal, and it is done: what filled is in `makingAmount`, `takingAmount` and `tradeIds`,
+   * the rest was dropped, and nothing more of it will fill. One that filled nothing answers
+   * `delayed` with `"0"` and no trades, and is no longer open. `waitSkipped` says why an order
+   * did not wait for the rest.
    *
    * @param request - The outcome token (`assetId`), the `side`, the `amount` of a buy or the
    *   `shares` of a sell, and `maxPrice` or `minPrice` when wanted. See
@@ -764,7 +773,9 @@ export interface SecureClient extends PublicClient {
   /**
    * Lists the account's orders that rest on the book, a page at a time, filtered by `market`
    * or by outcome (`assetId`) when given. An order that waits out the taker delay is not
-   * listed: {@link fetchOrder} finds it by its hash.
+   * listed: {@link fetchOrder} finds it by its hash. A market order that waits for liquidity
+   * can be listed, with the status `WAITING` and the end of its wait in `waitExpiresAt`; it
+   * never rests on the book, and leaves the list when its wait ends.
    *
    * Reading the list makes one request per page. Nothing is requested until the list is read.
    * A bad request or option throws at once.
@@ -899,6 +910,9 @@ export interface SecureClient extends PublicClient {
    * threw with `mayHaveLanded: true`: `resting` with the open order, `traded` with its trades
    * among the account's latest, or `not_found`. It looks the order up by its hash, then reads
    * up to three pages of the account's trades.
+   *
+   * A market order that waits for liquidity is `resting`, with the status `WAITING`: its wait
+   * ends by `waitExpiresAt`, after which it has traded or is gone, so look again then.
    *
    * `not_found` is not proof that the order was not placed: the placement may still be on its
    * way, or the order traded before the trades read. Look again later, and never send or sign
