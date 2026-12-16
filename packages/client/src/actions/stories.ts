@@ -196,8 +196,14 @@ const SHARE_ID = /^[0-9A-Za-z]{10}$/;
 const QUOTE_ID = /^0x[0-9a-fA-F]{64}$/;
 const SEARCH_MIN = 2;
 const SEARCH_MAX = 64;
-/** A stake in USD: whole cents. */
-const STAKE = /^\d+(\.\d{1,2})?$/;
+/**
+ * A stake in USD: dollars, then up to 2 digits of cents, then only zeros. The zeros let a
+ * money string the service wrote (6 decimals, such as `"1.000000"`) be passed back as is.
+ */
+const STAKE = /^(\d+(?:\.\d{1,2})?)(?:(?<=\.\d{2})0+)?$/;
+/** What a stake must be, in the words of an `invalid_input` message. */
+const STAKE_RULE =
+  'must be an amount above 0 with no fraction of a cent, such as 5, 2.50 or 1.000000';
 
 /** The text the search matches: NFC, trimmed, inner white space collapsed. */
 function searchText(query: string): string {
@@ -218,7 +224,10 @@ const LegSchema = z.strictObject({
   }),
 });
 
-/** A stake as the service takes it: above 0, in whole cents. */
+/**
+ * A stake as it is sent: above 0, with no fraction of a cent. Zeros past the cents are dropped
+ * (`"1.000000"` is sent as `"1.00"`); the rest is sent as written.
+ */
 function stakeText(value: string | number): string | undefined {
   let text: string;
   try {
@@ -226,7 +235,8 @@ function stakeText(value: string | number): string | undefined {
   } catch {
     return undefined;
   }
-  return STAKE.test(text) && /[1-9]/.test(text) ? text : undefined;
+  const cents = STAKE.exec(text)?.[1];
+  return cents !== undefined && /[1-9]/.test(cents) ? cents : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -468,8 +478,9 @@ export type FetchStoryQuotePreviewRequest = {
   /** The picks so far, at least one. */
   legs: StoryLeg[];
   /**
-   * A stake in USD, in whole cents, such as `'5'` or `2.5`, for the amounts. Leave it out for
-   * the odds only.
+   * A stake in USD, with no fraction of a cent, such as `'5'`, `2.5` or the `minStake` of
+   * {@link PublicClient.fetchStoryLimits} (`'1.000000'`), for the amounts. Leave it out for the
+   * odds only.
    */
   stake?: string | number;
 };
@@ -481,7 +492,7 @@ const PreviewSchema = z.strictObject({
   stake: fields
     .amount()
     .refine((value) => stakeText(value) !== undefined, {
-      error: 'must be an amount above 0 in whole cents, such as 5 or 2.50',
+      error: STAKE_RULE,
     })
     .optional(),
 });
@@ -613,7 +624,10 @@ export async function fetchStoryQuote(
  * What {@link SecureClient.placeStory} takes: a stake, and either the legs or a featured pack.
  */
 export type PlaceStoryRequest = {
-  /** The stake in USD, in whole cents, such as `'5'` or `2.5`. */
+  /**
+   * The stake in USD, with no fraction of a cent, such as `'5'`, `2.5` or the `minStake` of
+   * {@link PublicClient.fetchStoryLimits} (`'1.000000'`).
+   */
   stake: string | number;
 } & (
   | {
@@ -640,6 +654,10 @@ export type PlaceStoryResult =
       price: DecimalString;
       /** When the new price ends (ISO 8601). */
       expiresAt: string;
+      /**
+       * The id of the quote with the new price. For legs it is the quote that was placed. For a
+       * featured pack whose boost changed it can be a new quote's id.
+       */
       quoteId: string;
     };
 
@@ -657,7 +675,7 @@ export const PlaceStoryError = makeErrorGuard(XoError);
 const PlaceSchema = z
   .strictObject({
     stake: fields.amount().refine((value) => stakeText(value) !== undefined, {
-      error: 'must be an amount above 0 in whole cents, such as 5 or 2.50',
+      error: STAKE_RULE,
     }),
     legs: z
       .array(LegSchema, { error: 'must be a list of legs' })

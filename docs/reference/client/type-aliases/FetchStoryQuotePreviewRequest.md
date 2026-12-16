@@ -24,5 +24,6 @@ The picks so far, at least one.
 stake?: string | number;
 ```
 
-A stake in USD, in whole cents, such as `'5'` or `2.5`, for the amounts. Leave it out for
-the odds only.
+A stake in USD, with no fraction of a cent, such as `'5'`, `2.5` or the `minStake` of
+[PublicClient.fetchStoryLimits](../interfaces/PublicClient.md#fetchstorylimits) (`'1.000000'`), for the amounts. Leave it out for the
+odds only.

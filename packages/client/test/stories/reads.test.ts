@@ -583,6 +583,32 @@ describe('fetchStoryQuotePreview', () => {
     expect(only(r).query.stake).toBe('2.50');
   });
 
+  test('a stake with zeros past the cents (as the service writes money) is sent to the cent', async () => {
+    const r = actionRig(server);
+    await fetchStoryQuotePreview(r.ctx, {
+      legs: PREVIEW_LEGS,
+      stake: '1.000000',
+    });
+    await fetchStoryQuotePreview(r.ctx, {
+      legs: PREVIEW_LEGS,
+      stake: '2.500000',
+    });
+    expect(r.backend.requests.map((request) => request.query.stake)).toEqual([
+      '1.00',
+      '2.50',
+    ]);
+  });
+
+  test('a stake with a sub-cent part other than zero is refused: 1.005000', async () => {
+    const r = actionRig(server);
+    const error = (await caught(() =>
+      fetchStoryQuotePreview(r.ctx, { legs: PREVIEW_LEGS, stake: '1.005000' }),
+    )) as UserInputError;
+    expect(error).toBeInstanceOf(UserInputError);
+    expect(error.code).toBe('invalid_input');
+    expect(r.backend.requests).toEqual([]);
+  });
+
   test('legs or a stake the service would refuse are refused before any request', async () => {
     const r = actionRig(server);
     for (const request of [

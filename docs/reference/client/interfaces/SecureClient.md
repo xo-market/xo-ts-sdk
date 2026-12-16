@@ -3948,8 +3948,9 @@ with it, once. Needs an API key with `account:write`, which a key the SDK signs 
 The trading wallet must be the account's wallet, the one XO holds for it: otherwise
 `story_wallet_mismatch`, and nothing is quoted. If the quote ends before the accept,
 `story_quote_expired`, and nothing is sent. When the price moved past XO's tolerance, the
-result is `{ placed: false, reason: 'requote' }` with the new price: nothing was placed or
-signed again, and you decide whether to place the story again.
+result is `{ placed: false, reason: 'requote' }` with the new price and its `quoteId`, which
+for a featured pack whose boost changed can be a new quote's: nothing was placed or signed
+again, and you decide whether to place the story again.
 
 The accept is never sent twice. When it times out, its connection drops, or XO answers that
 it is still placing the story, the quote is read for up to 60 s until the story is placed

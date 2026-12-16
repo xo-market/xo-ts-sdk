@@ -65,10 +65,12 @@ export async function placeStory(client: SecureClient, legs: StoryLeg[]) {
     }
     if (error.mayHaveLanded) {
       // Read the quote before you place anything again.
-      const quote = await client.fetchStoryQuote({
-        quoteId: error.quoteId ?? '',
-      });
-      console.log(quote.state, quote.story?.status);
+      if (error.quoteId) {
+        const quote = await client.fetchStoryQuote({
+          quoteId: error.quoteId,
+        });
+        console.log(quote.state, quote.story?.status);
+      }
     } else {
       console.log(`${error.code}: ${error.message}`);
     }

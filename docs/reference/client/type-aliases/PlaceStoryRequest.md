@@ -20,4 +20,5 @@ What [SecureClient.placeStory](../interfaces/SecureClient.md#placestory) takes: 
 stake: string | number;
 ```
 
-The stake in USD, in whole cents, such as `'5'` or `2.5`.
+The stake in USD, with no fraction of a cent, such as `'5'`, `2.5` or the `minStake` of
+[PublicClient.fetchStoryLimits](../interfaces/PublicClient.md#fetchstorylimits) (`'1.000000'`).

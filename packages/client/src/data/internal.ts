@@ -20,6 +20,11 @@ export interface RouteOptions {
 export interface GetOptions extends RouteOptions {
   /** The caller's timeout, retries and signal. Left out: the transport's defaults. */
   call?: CallOptions;
+  /**
+   * The SDK's own signal: it cuts the read short (attempts, retries and the waits between them)
+   * without replacing the timeout and retries of `call` or the transport's defaults.
+   */
+  signal?: AbortSignal;
 }
 
 /** What a write to one route needs: the route's values and the JSON body. */
@@ -121,6 +126,7 @@ export function createDeps(o: {
       ...(request.timeoutMs === undefined
         ? {}
         : { timeoutMs: request.timeoutMs }),
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.onErrorBody === undefined
         ? {}
         : { onErrorBody: request.onErrorBody }),

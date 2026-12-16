@@ -1038,8 +1038,9 @@ export const StoryQuoteCreatedSchema = defineSchema<StoryQuoteCreatedWire>(
 );
 
 /**
- * What a 409 `REQUOTE` of the accept carries in its envelope: the same quote, re-priced. Read
- * loosely: only the three fields the SDK returns are needed.
+ * What a 409 `REQUOTE` of the accept carries in its envelope: the same quote, re-priced, or for
+ * a pack whose boost changed, a new quote on a new nonce (a new quote id). Read loosely: only
+ * the three fields the SDK returns are needed.
  */
 export const RequoteBodySchema = z.object({
   error: z.object({
