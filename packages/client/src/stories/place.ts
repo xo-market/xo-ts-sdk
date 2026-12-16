@@ -68,9 +68,14 @@ export const SETTLE_INTERVAL_MS = 2_000;
 /** How long the signed order is valid: the service needs at least 360 s. */
 export const ORDER_LIFETIME_SEC = 600;
 
-/** The ledger states of a placed story: matched, then resolved or closed. */
+/**
+ * The ledger states of a placed story: matched, then resolved or closed. `FILL_AFTER_FAILURE`
+ * too: the market was filled after the placing had failed, so the story holds its position
+ * while XO reconciles it, and it goes on to `ACTIVE`.
+ */
 const PLACED_STATES: ReadonlySet<string> = new Set([
   'ACTIVE',
+  'FILL_AFTER_FAILURE',
   'PROPOSED',
   'RESOLVED',
   'REFUND_DUE',
@@ -113,6 +118,7 @@ export type PlaceStoryOutcome =
       reason: 'requote';
       price: DecimalString;
       expiresAt: string;
+      /** The requote's id: the same quote's, or for a pack, a new quote's. */
       quoteId: string;
     };
 
@@ -262,17 +268,23 @@ async function accept(
   quoteId: string,
   order: unknown,
 ): Promise<PlaceStoryOutcome> {
-  let requote: { price: DecimalString; expiresAt: string } | undefined;
+  let requote:
+    | { price: DecimalString; expiresAt: string; quoteId: string }
+    | undefined;
   try {
     await ctx.data.stories.accept(quoteId, order, {
       timeoutMs: ACCEPT_TIMEOUT_MS,
       onErrorBody: (status, body) => {
         const parsed =
           status === 409 ? RequoteBodySchema.safeParse(body) : undefined;
-        if (parsed?.success && parsed.data.error.quote.quoteId === quoteId) {
+        // The body's own quote id: the same quote re-priced, or for a pack whose boost changed,
+        // a new quote on a new nonce.
+        if (parsed?.success) {
+          const { quote } = parsed.data.error;
           requote = {
-            price: parsed.data.error.quote.price,
-            expiresAt: parsed.data.error.quote.expiresAt,
+            price: quote.price,
+            expiresAt: quote.expiresAt,
+            quoteId: quote.quoteId,
           };
         }
       },
@@ -287,7 +299,7 @@ async function accept(
         requote !== undefined &&
         (error as RequestRejectedError).code === 'REQUOTE'
       ) {
-        return { placed: false, reason: 'requote', ...requote, quoteId };
+        return { placed: false, reason: 'requote', ...requote };
       }
       throw withQuoteId(withLanded(error, false), quoteId);
     }
@@ -305,6 +317,22 @@ async function settle(
   quoteId: string,
   acceptError: XoError | undefined,
 ): Promise<Story> {
+  // The budget is a cap: a read (its attempts, retries and their waits) is cut at the deadline.
+  const budget = new AbortController();
+  const timer = setTimeout(() => budget.abort(), SETTLE_BUDGET_MS);
+  try {
+    return await settleWithin(ctx, quoteId, acceptError, budget.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function settleWithin(
+  ctx: ActionContext,
+  quoteId: string,
+  acceptError: XoError | undefined,
+  budget: AbortSignal,
+): Promise<Story> {
   const deadline = Date.now() + SETTLE_BUDGET_MS;
   let last: unknown = acceptError;
   for (let first = true; ; first = false) {
@@ -314,10 +342,19 @@ async function settle(
       }
       await sleep(SETTLE_INTERVAL_MS);
     }
+    if (budget.aborted) {
+      break;
+    }
     let quote: ReturnType<typeof toStoryQuote>;
     try {
-      quote = toStoryQuote(await ctx.data.stories.quote(quoteId));
+      quote = toStoryQuote(
+        await ctx.data.stories.quote(quoteId, undefined, budget),
+      );
     } catch (error) {
+      // The budget's own abort is not why the state is unknown: keep the error before it.
+      if (budget.aborted) {
+        break;
+      }
       last = error;
       // A closed client or a missing key will not read the quote later either.
       if (

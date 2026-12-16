@@ -72,6 +72,9 @@ The new price of a share, from 0 to 1.
 quoteId: string;
 ```
 
+The id of the quote with the new price. For legs it is the quote that was placed. For a
+featured pack whose boost changed it can be a new quote's id.
+
 #### reason
 
 ```ts

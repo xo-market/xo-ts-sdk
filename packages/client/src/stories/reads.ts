@@ -181,12 +181,19 @@ export class StoriesApi {
   /**
    * A quote of the account, or the story placed from it.
    *
+   * `signal` is the SDK's own (placing a story bounds its reads with it).
+   *
    * @throws {RequestRejectedError} Status 404 for a quote that is not the account's.
    */
-  quote(quoteId: string, call?: CallOptions): Promise<StoryQuoteWire> {
+  quote(
+    quoteId: string,
+    call?: CallOptions,
+    signal?: AbortSignal,
+  ): Promise<StoryQuoteWire> {
     return this.deps.get('stories.quote', StoryQuoteSchema, {
       params: { id: quoteId },
       call,
+      ...(signal === undefined ? {} : { signal }),
     });
   }
 

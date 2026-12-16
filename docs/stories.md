@@ -82,10 +82,12 @@ try {
   }
   if (error.mayHaveLanded) {
     // Read the quote before you place anything again.
-    const quote = await client.fetchStoryQuote({
-      quoteId: error.quoteId ?? '',
-    });
-    console.log(quote.state, quote.story?.status);
+    if (error.quoteId) {
+      const quote = await client.fetchStoryQuote({
+        quoteId: error.quoteId,
+      });
+      console.log(quote.state, quote.story?.status);
+    }
   } else {
     console.log(`${error.code}: ${error.message}`);
   }
@@ -94,7 +96,8 @@ try {
 
 Two outcomes are not errors:
 
-- **The price moved.** The result is `{ placed: false, reason: 'requote' }` with the new `price`.
+- **The price moved.** The result is `{ placed: false, reason: 'requote' }` with the new `price`
+  and its `quoteId`. For a featured pack whose boost changed, the `quoteId` can be a new quote's.
   Nothing was placed. Call `placeStory` again if you still want the story at that price.
 - **The story was placed.** The result is `{ placed: true, story }`.
 

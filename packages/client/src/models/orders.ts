@@ -42,7 +42,7 @@ export type { SignedOrder } from '../orderbook/builder';
 export type OpenOrderStatus = 'LIVE' | 'MATCHED' | 'WAITING' | (string & {});
 
 /**
- * An order of the account that rests on the book.
+ * An open order of the account: resting on the book, or waiting for liquidity (a market order).
  *
  * A resting order on a market that has an end time lists as `GTD`, even one placed as `GTC`,
  * and its `expiration` is that end time or the order's own, whichever is earlier.

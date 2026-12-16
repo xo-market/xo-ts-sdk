@@ -20,7 +20,11 @@ import {
 } from 'vitest';
 import type { ChainReader } from '../../src/account/chain';
 import type { PlaceStoryRequest } from '../../src/actions/stories';
-import { placeStory, shareStory } from '../../src/actions/stories';
+import {
+  fetchStoryLimits,
+  placeStory,
+  shareStory,
+} from '../../src/actions/stories';
 import type { SecureParts } from '../../src/clients/context';
 import { Clock } from '../../src/core/clock';
 import { production } from '../../src/core/env';
@@ -129,7 +133,7 @@ interface PlaceFake {
   /** The answer of the accept. Defaults to a 201 with the service's ledger fields. */
   accept: () => Promise<Response> | Response;
   /** The answer of the n-th quote read (0-based). Defaults to the placed quote. */
-  read: (n: number) => Response | object;
+  read: (n: number) => Response | Promise<Response> | object;
   /** The answer of `POST /stories/quotes`. */
   quote: () => object;
   /** The wallet `/users/me` names. */
@@ -189,7 +193,7 @@ function rig(
       record(request);
       const answer = fake.read(fake.reads);
       fake.reads += 1;
-      return answer instanceof Response
+      return answer instanceof Response || answer instanceof Promise
         ? answer
         : HttpResponse.json(answer as never);
     }),
@@ -338,6 +342,75 @@ describe('placeStory', () => {
     expect(r.fake.reads).toBe(0);
   });
 
+  test("placeStory: a pack's 409 REQUOTE with a new quote id is a requote value with the new id", async () => {
+    const r = rig();
+    let signatures = 0;
+    const counting = {
+      ...signer,
+      signTypedData: (td: Parameters<typeof signer.signTypedData>[0]) => {
+        signatures += 1;
+        return signer.signTypedData(td);
+      },
+    };
+    const ctx = { ...r.ctx, secure: { ...r.ctx.secure, signer: counting } };
+    const NEW_QUOTE_ID = `0x${'9e'.repeat(32)}`;
+    r.fake.accept = () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'REQUOTE',
+            message: 'The boost on this pack changed. Confirm the new odds.',
+            quote: {
+              ...storyQuoteCreatedAnswer(),
+              quoteId: NEW_QUOTE_ID,
+              price: '0.401',
+              priceTicks: 401,
+              expiresAt: '2026-10-18T00:00:21.000Z',
+            },
+          },
+        },
+        { status: 409 },
+      );
+
+    const result = await placeStory(ctx as typeof r.ctx, {
+      stake: '5',
+      packId: PACK_ID,
+    });
+
+    expect(result).toEqual({
+      placed: false,
+      reason: 'requote',
+      price: '0.401',
+      expiresAt: '2026-10-18T00:00:21.000Z',
+      quoteId: NEW_QUOTE_ID,
+    });
+    expect(r.fake.accepts).toHaveLength(1);
+    expect(signatures).toBe(1);
+    expect(r.fake.reads).toBe(0);
+  });
+
+  test('placeStory: a 409 REQUOTE whose quote cannot be read is thrown, not a value', async () => {
+    const r = rig();
+    r.fake.accept = () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: 'REQUOTE',
+            message: 'The price moved. Confirm the new odds.',
+            quote: { quoteId: 'not-a-quote-id', price: '0.4' },
+          },
+        },
+        { status: 409 },
+      );
+
+    const error = (await caught(() => placeStory(r.ctx, request))) as XoError;
+
+    expect(error.code).toBe('REQUOTE');
+    expect(error.mayHaveLanded).toBe(false);
+    expect(error.quoteId).toBe(STORY_QUOTE_ID);
+    expect(r.fake.accepts).toHaveLength(1);
+  });
+
   test('placeStory: 202 polls the quote until placed, accept sent once', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const r = rig();
@@ -378,6 +451,38 @@ describe('placeStory', () => {
     expect(timeouts).toContain(40_000);
     expect(r.fake.accepts).toHaveLength(1);
     expect(r.fake.reads).toBeGreaterThan(1);
+  });
+
+  test('placeStory: reads of the quote that never answer still end within the 60 s budget', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    fakeRequestTimeouts();
+    const r = rig(smartWallet, { maxRetries: 3 });
+    let acceptedAt = 0;
+    r.fake.accept = () => {
+      acceptedAt = Date.now();
+      return HttpResponse.json(
+        { state: 'MATCHING', pendingReason: 'still settling' },
+        { status: 202 },
+      );
+    };
+    // Every read hangs: only a timeout or the budget ends it.
+    r.fake.read = () => new Promise<Response>(() => {});
+    let endedAt = 0;
+    const placing = placeStory(r.ctx, request).catch((error: unknown) => {
+      endedAt = Date.now();
+      return error;
+    });
+    for (let waited = 0; endedAt === 0 && waited < 400_000; waited += 500) {
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    const error = (await placing) as XoError;
+
+    expect(error.code).toBe('story_pending');
+    expect(error.mayHaveLanded).toBe(true);
+    expect(error.quoteId).toBe(STORY_QUOTE_ID);
+    expect(r.fake.accepts).toHaveLength(1);
+    // The budget is a cap: no read, retry or wait runs past it.
+    expect(endedAt - acceptedAt).toBeLessThanOrEqual(60_000 + 500);
   });
 
   test('placeStory: a dropped accept connection is never sent again: it polls, then mayHaveLanded', async () => {
@@ -422,6 +527,35 @@ describe('placeStory', () => {
     expect(error.mayHaveLanded).toBe(false);
     expect(error.quoteId).toBe(STORY_QUOTE_ID);
     expect(r.fake.accepts).toHaveLength(1);
+  });
+
+  test('placeStory: FILL_AFTER_FAILURE holds a filled position: the story is placed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const r = rig();
+    r.fake.accept = () =>
+      HttpResponse.json(
+        {
+          error: { code: 'RFQ_SERVICE_TIMEOUT', message: 'may still complete' },
+        },
+        { status: 504 },
+      );
+    const placed = placedAnswer();
+    const filledAfterFailure = {
+      ...placed,
+      state: 'FILL_AFTER_FAILURE',
+      story: { ...placed.story, state: 'FILL_AFTER_FAILURE' },
+    };
+    r.fake.read = () => filledAfterFailure;
+
+    const placing = placeStory(r.ctx, request).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(200_000);
+    const result = await placing;
+
+    const quote = toStoryQuote(filledAfterFailure as never);
+    expect(quote.story).not.toBeNull();
+    expect(result).toEqual({ placed: true, story: quote.story });
+    expect(r.fake.accepts).toHaveLength(1);
+    expect(r.fake.reads).toBe(1);
   });
 
   test('placeStory: a refusal of the accept is thrown with its service code, mayHaveLanded false', async () => {
@@ -560,6 +694,29 @@ describe('placeStory', () => {
       signature: signature as Hex,
     });
     expect(recovered).toBe(signer.address);
+  });
+
+  test('placeStory: the minStake of fetchStoryLimits (6 dp) is a stake it takes, sent to the cent', async () => {
+    const r = rig();
+    const { minStake } = await fetchStoryLimits(r.ctx);
+    expect(minStake).toBe('1.000000');
+
+    const result = await placeStory(r.ctx, { stake: minStake, legs: LEGS });
+
+    expect(result.placed).toBe(true);
+    expect(r.fake.quotes).toEqual([
+      { path: QUOTE_PATH, body: { stake: '1.00', legs: LEGS } },
+    ]);
+  });
+
+  test('placeStory: a stake whose sub-cent part is not zero is refused: 1.005000', async () => {
+    const r = rig();
+    const error = (await caught(() =>
+      placeStory(r.ctx, { stake: '1.005000', legs: LEGS }),
+    )) as XoError;
+    expect(error.code).toBe('invalid_input');
+    expect(error.message).not.toMatch(/whole cents/);
+    expect(r.backend.requests).toEqual([]);
   });
 
   test('placeStory: the request is checked before anything is sent', async () => {
