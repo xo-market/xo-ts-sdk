@@ -480,8 +480,9 @@ export type Story = {
 /**
  * The state of a quote and of the story placed from it: `QUOTED` (not accepted), then
  * `PENDING`, `CREATING`, `CREATED`, `APPROVED` and `MATCHING` while it is placed; `ACTIVE` once
- * placed; `FAILED` or `CANCELLED` when it was not; `FILL_AFTER_FAILURE` while XO reconciles a
- * late fill; then `PROPOSED`, `RESOLVED`, `REFUND_DUE`, `CLOSED` and `REFUNDED` as it settles.
+ * placed; `CANCELLED` when it was not; `FAILED` when placing failed, though XO can still find a
+ * fill after it; `FILL_AFTER_FAILURE` while XO reconciles that late fill; then `PROPOSED`,
+ * `RESOLVED`, `REFUND_DUE`, `CLOSED` and `REFUNDED` as it settles.
  */
 export type StoryQuoteState =
   | 'QUOTED'

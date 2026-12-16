@@ -27,9 +27,10 @@ export interface EnvironmentConfig {
   /** The `URI` of that message, for example `https://beta.xo.market`. Compared as written. */
   siweUri: string;
   /**
-   * The XO website of this environment, for example `https://app.xo.market`: links the SDK
+   * The XO website of this environment, for example `https://app.example.com`: links the SDK
    * hands out, such as a shared story's page, are on it. Optional: without it, such a link is
-   * `null`. {@link production} has one.
+   * `null`. {@link production} has none for now: the shared story page is not live on mainnet
+   * yet, so a mainnet share link is `null` and the share id identifies the shared story.
    */
   appUrl?: string;
   contracts: {
@@ -77,7 +78,6 @@ export const production: EnvironmentConfig = Object.freeze({
   rpcUrl: 'https://rpc-mainnet-2.xo.market',
   siweDomain: 'beta.xo.market',
   siweUri: 'https://beta.xo.market',
-  appUrl: 'https://app.xo.market',
   contracts: Object.freeze({
     ctfExchange: '0x4bC5E872256D12E6017dfe466E04c867DC761B77',
     usdc: '0x80c12230ce677e6f304027a14780Edd2A829ab0c',

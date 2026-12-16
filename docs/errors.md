@@ -183,8 +183,8 @@ XO sends them, as the `code` of a `RequestRejectedError`.
 | `story_wallet_mismatch` | `UserInputError` | The trading wallet is not the account's. Sign in with the wallet XO holds for the account. Nothing was quoted. |
 | `story_quote_expired` | `XoError` | The quote ended before the accept. Nothing was sent. Place the story again. |
 | `story_token_unavailable` | `XoError` | Reading the story's token id on chain failed. Nothing was sent. Try again. |
-| `story_not_placed` | `XoError` | XO did not place the story. Nothing was bought. Place it again if you still want it. |
-| `story_pending` | `XoError` | `mayHaveLanded: true`. The story may be placed. Read `fetchStoryQuote({ quoteId })` before anything else. |
+| `story_not_placed` | `XoError` | `mayHaveLanded: false`. XO cancelled the story. Nothing was bought. Place it again if you still want it. |
+| `story_pending` | `XoError` | `mayHaveLanded: true`. The story may be placed: its state was not known after 60 s, or it was still `FAILED`, which XO can still fill (`FILL_AFTER_FAILURE`). Read `fetchStoryQuote({ quoteId })` before anything else. |
 | `REQUOTE` | `RequestRejectedError` | Comes as `{ placed: false, reason: 'requote' }`, or as this error if the new price could not be read. Nothing was placed. |
 | `INVALID_REQUEST` | `RequestRejectedError` | Fix the request the message names. |
 | `NOT_FOUND` | `RequestRejectedError` | No such fixture, pack, quote or story for this account. |
@@ -210,7 +210,7 @@ XO sends them, as the `code` of a `RequestRejectedError`.
 | `EXPOSURE_LIMIT` | `RequestRejectedError` | Stories are at capacity today. Try tomorrow. |
 | `BALANCE_INSUFFICIENT` | `RequestRejectedError` | Not enough USDC, or no approval for the exchange. See `fetchBalances`. |
 | `ACCEPT_IN_PROGRESS` | `RequestRejectedError` | An earlier story is still being placed. Wait, then try again. |
-| `ACCEPT_FAILED` | `RequestRejectedError` | XO could not place the story. Place it again. |
+| `ACCEPT_FAILED` | `RequestRejectedError` | Comes as `story_not_placed` (cancelled) or `story_pending` (still `FAILED`, may yet fill), as the quote says. Read `fetchStoryQuote({ quoteId })` before you place anything again. |
 | `ACCEPT_PENDING` | `RequestRejectedError` | Still being placed: comes as `story_pending` unless the quote says otherwise. |
 | `INVALID_STATE` | `RequestRejectedError` | The story was never placed, so it has no share link. |
 | `FEED_UNAVAILABLE` | `RequestRejectedError` | Prices are down. Try again shortly. |

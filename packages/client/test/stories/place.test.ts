@@ -500,7 +500,76 @@ describe('placeStory', () => {
     expect(r.fake.accepts).toHaveLength(1);
   });
 
-  test('placeStory: a story the service did not place is story_not_placed, mayHaveLanded false', async () => {
+  test('placeStory: a CANCELLED story was not placed: story_not_placed, mayHaveLanded false', async () => {
+    const r = rig();
+    r.fake.accept = () =>
+      HttpResponse.json(
+        {
+          error: { code: 'RFQ_SERVICE_TIMEOUT', message: 'may still complete' },
+        },
+        { status: 504 },
+      );
+    const placed = placedAnswer();
+    r.fake.read = () => ({
+      ...placed,
+      state: 'CANCELLED',
+      story: {
+        ...placed.story,
+        state: 'CANCELLED',
+        status: 'failed',
+        failureReason: 'market not created',
+      },
+    });
+
+    const error = (await caught(() => placeStory(r.ctx, request))) as XoError;
+
+    expect(error.code).toBe('story_not_placed');
+    expect(error.mayHaveLanded).toBe(false);
+    expect(error.quoteId).toBe(STORY_QUOTE_ID);
+    expect(r.fake.accepts).toHaveLength(1);
+    expect(r.fake.reads).toBe(1);
+  });
+
+  test('placeStory: FAILED can still turn into FILL_AFTER_FAILURE: it keeps reading, then the story is placed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const r = rig();
+    r.fake.accept = () =>
+      HttpResponse.json(
+        {
+          error: { code: 'RFQ_SERVICE_TIMEOUT', message: 'may still complete' },
+        },
+        { status: 504 },
+      );
+    const placed = placedAnswer();
+    const failed = {
+      ...placed,
+      state: 'FAILED',
+      story: {
+        ...placed.story,
+        state: 'FAILED',
+        status: 'failed',
+        failureReason: 'match failed',
+      },
+    };
+    const filledAfterFailure = {
+      ...placed,
+      state: 'FILL_AFTER_FAILURE',
+      story: { ...placed.story, state: 'FILL_AFTER_FAILURE' },
+    };
+    r.fake.read = (n) => (n < 2 ? failed : filledAfterFailure);
+
+    const placing = placeStory(r.ctx, request).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(200_000);
+    const result = await placing;
+
+    const quote = toStoryQuote(filledAfterFailure as never);
+    expect(result).toEqual({ placed: true, story: quote.story });
+    expect(r.fake.accepts).toHaveLength(1);
+    expect(r.fake.reads).toBe(3);
+  });
+
+  test('placeStory: still FAILED when the budget ends: story_pending, mayHaveLanded true, with the quote id', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const r = rig();
     r.fake.accept = () =>
       HttpResponse.json(
@@ -521,12 +590,18 @@ describe('placeStory', () => {
       },
     });
 
-    const error = (await caught(() => placeStory(r.ctx, request))) as XoError;
+    const placing = caught(() => placeStory(r.ctx, request));
+    await vi.advanceTimersByTimeAsync(200_000);
+    const error = (await placing) as XoError;
 
-    expect(error.code).toBe('story_not_placed');
-    expect(error.mayHaveLanded).toBe(false);
+    expect(error).toBeInstanceOf(XoError);
+    expect(error.code).toBe('story_pending');
+    expect(error.mayHaveLanded).toBe(true);
     expect(error.quoteId).toBe(STORY_QUOTE_ID);
+    expect(error.message).toContain('FAILED');
+    // The accept is sent once; only the quote is read again.
     expect(r.fake.accepts).toHaveLength(1);
+    expect(r.fake.reads).toBeGreaterThan(1);
   });
 
   test('placeStory: FILL_AFTER_FAILURE holds a filled position: the story is placed', async () => {
@@ -766,14 +841,19 @@ describe('shareStory', () => {
     expect(r.backend.requests[0]?.authorization).toMatch(/^Bearer xo_sk_/);
     expect(bodies).toHaveLength(1);
   });
-  test('shareStory: on mainnet the link is on app.xo.market; without an appUrl it is null', async () => {
+  test('shareStory: on mainnet the url is null for now; a config with an appUrl gets a link', async () => {
     const r = rig();
     const mainnet = await shareStory(
       { ...r.ctx, env: production },
       { quoteId: STORY_QUOTE_ID },
     );
-    expect(mainnet.url).toBe(
-      `https://app.xo.market/stories/s/${STORY_SHARE_ID}`,
+    expect(mainnet).toEqual({ shareId: STORY_SHARE_ID, url: null });
+    const withApp = await shareStory(
+      { ...r.ctx, env: { ...production, appUrl: 'https://app.example.com' } },
+      { quoteId: STORY_QUOTE_ID },
+    );
+    expect(withApp.url).toBe(
+      `https://app.example.com/stories/s/${STORY_SHARE_ID}`,
     );
     const { appUrl: _none, ...withoutApp } = env;
     const bare = await shareStory(
