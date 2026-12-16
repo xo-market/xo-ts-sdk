@@ -30,6 +30,12 @@ import {
   SCORED_EPOCH,
 } from '../helpers/mockRewardsData';
 import { CRICKET_EVENT_ID } from '../helpers/mockSearchData';
+import {
+  PREVIEW_LEGS,
+  STORY_FIXTURE_ID,
+  STORY_QUOTE_ID,
+  STORY_SHARE_ID,
+} from '../helpers/storiesFixtures';
 
 // The request every client method sends for a given call: the method, the exact path, the
 // exact query and whether a credential goes with it. This is the matrix the other test files
@@ -525,6 +531,87 @@ const CASES: Case[] = [
     call: (c) => c.events.cricketMatchFacts(CRICKET_EVENT_ID),
     path: `/api/v1/events/${CRICKET_EVENT_ID}/cricket-match-facts`,
     query: {},
+  },
+  {
+    name: 'stories.fixtures',
+    call: (c) => c.stories.fixtures(),
+    path: '/api/stories/fixtures',
+    query: {},
+  },
+  {
+    name: 'stories.fixturePrices',
+    call: (c) => c.stories.fixturePrices(),
+    path: '/api/stories/fixtures/prices',
+    query: {},
+  },
+  {
+    name: 'stories.fixtureMarkets',
+    call: (c) => c.stories.fixtureMarkets(STORY_FIXTURE_ID),
+    path: `/api/stories/fixtures/${STORY_FIXTURE_ID}/markets`,
+    query: {},
+  },
+  {
+    name: 'stories.search',
+    call: (c) => c.stories.search('haaland'),
+    path: '/api/stories/search',
+    query: { q: 'haaland' },
+  },
+  {
+    name: 'stories.packs',
+    call: (c) => c.stories.packs(),
+    path: '/api/stories/packs',
+    query: {},
+  },
+  {
+    name: 'stories.wins',
+    call: (c) =>
+      c.stories
+        .wins({ sort: 'payout', period: 'today', pageSize: 2 }, 1)
+        .firstPage(),
+    path: '/api/stories/wins',
+    query: { sort: 'payout', period: 'today', pageSize: '2', page: '1' },
+  },
+  {
+    name: 'stories.shared',
+    call: (c) => c.stories.shared(STORY_SHARE_ID),
+    path: `/api/stories/shared/${STORY_SHARE_ID}`,
+    query: {},
+  },
+  {
+    name: 'stories.quotePreview',
+    call: (c) =>
+      c.stories.quotePreview({
+        legs: PREVIEW_LEGS.map((leg) => `${leg.fixtureId}:${leg.key}`).join(
+          ',',
+        ),
+        stake: '5',
+      }),
+    path: '/api/stories/quotes/preview',
+    query: {
+      legs: PREVIEW_LEGS.map((leg) => `${leg.fixtureId}:${leg.key}`).join(','),
+      stake: '5',
+    },
+  },
+  {
+    name: 'stories.mine',
+    call: (c) => c.stories.mine({ status: 'open', pageSize: 1 }, 1).firstPage(),
+    path: '/api/stories/mine',
+    query: { status: 'open', pageSize: '1', page: '1' },
+    keyed: true,
+  },
+  {
+    name: 'stories.boosts',
+    call: (c) => c.stories.boosts(),
+    path: '/api/stories/boosts',
+    query: {},
+    keyed: true,
+  },
+  {
+    name: 'stories.quote',
+    call: (c) => c.stories.quote(STORY_QUOTE_ID),
+    path: `/api/stories/quotes/${STORY_QUOTE_ID}`,
+    query: {},
+    keyed: true,
   },
 ];
 

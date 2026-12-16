@@ -45,6 +45,7 @@ export type AreaSlug =
   | 'rewards'
   | 'portfolio'
   | 'markets'
+  | 'stories'
   | 'account'
   | 'bridge'
   | 'realtime'
@@ -60,6 +61,7 @@ const AREAS: { slug: AreaSlug; title: string }[] = [
   { slug: 'rewards', title: 'Liquidity Rewards' },
   { slug: 'portfolio', title: 'Portfolio and activity' },
   { slug: 'markets', title: 'Markets and events' },
+  { slug: 'stories', title: 'Stories' },
   { slug: 'account', title: 'Account, wallets and on-chain' },
   { slug: 'bridge', title: 'Deposits and withdrawals' },
   { slug: 'realtime', title: 'Realtime' },
@@ -87,6 +89,7 @@ const AREA_RULES: [AreaSlug, string[]][] = [
   // The market lookup (`resolveMarket`, `ResolvedMarket`) is read with the markets.
   ['markets', ['markets/']],
   ['rewards', ['data/rewards', 'actions/rewards', 'models/rewards']],
+  ['stories', ['stories/', 'actions/stories', 'models/stories']],
   [
     'portfolio',
     [

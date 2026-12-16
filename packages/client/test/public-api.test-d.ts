@@ -423,6 +423,33 @@ describe('PublicClient is pinned to the actions it binds', () => {
     expectTypeOf<PublicClient['listUserRewardsOrders']>().toEqualTypeOf<
       BoundAction<Actions['listUserRewardsOrders']>
     >();
+    expectTypeOf<PublicClient['listStoryFixtures']>().toEqualTypeOf<
+      BoundAction<Actions['listStoryFixtures']>
+    >();
+    expectTypeOf<PublicClient['fetchStoryLimits']>().toEqualTypeOf<
+      BoundAction<Actions['fetchStoryLimits']>
+    >();
+    expectTypeOf<PublicClient['fetchStoryFixtureMarkets']>().toEqualTypeOf<
+      BoundAction<Actions['fetchStoryFixtureMarkets']>
+    >();
+    expectTypeOf<PublicClient['fetchStoryFixturePrices']>().toEqualTypeOf<
+      BoundAction<Actions['fetchStoryFixturePrices']>
+    >();
+    expectTypeOf<PublicClient['fetchStorySearchResults']>().toEqualTypeOf<
+      BoundAction<Actions['fetchStorySearchResults']>
+    >();
+    expectTypeOf<PublicClient['listStoryPacks']>().toEqualTypeOf<
+      BoundAction<Actions['listStoryPacks']>
+    >();
+    expectTypeOf<PublicClient['listStoryWins']>().toEqualTypeOf<
+      BoundAction<Actions['listStoryWins']>
+    >();
+    expectTypeOf<PublicClient['fetchSharedStory']>().toEqualTypeOf<
+      BoundAction<Actions['fetchSharedStory']>
+    >();
+    expectTypeOf<PublicClient['fetchStoryQuotePreview']>().toEqualTypeOf<
+      BoundAction<Actions['fetchStoryQuotePreview']>
+    >();
   });
 });
 
@@ -566,6 +593,9 @@ describe('SecureClient', () => {
       | 'fetchUserRewards'
       | 'fetchUserRewardsEpoch'
       | 'listUserRewardsOrders'
+      | 'listMyStories'
+      | 'fetchStoryBoosts'
+      | 'fetchStoryQuote'
     >();
   });
 
@@ -725,6 +755,15 @@ describe('SecureClient', () => {
     >();
     expectTypeOf<SecureClient['listUserRewardsOrders']>().toEqualTypeOf<
       BoundAction<Actions['listUserRewardsOrders']>
+    >();
+    expectTypeOf<SecureClient['listMyStories']>().toEqualTypeOf<
+      BoundAction<Actions['listMyStories']>
+    >();
+    expectTypeOf<SecureClient['fetchStoryBoosts']>().toEqualTypeOf<
+      BoundAction<Actions['fetchStoryBoosts']>
+    >();
+    expectTypeOf<SecureClient['fetchStoryQuote']>().toEqualTypeOf<
+      BoundAction<Actions['fetchStoryQuote']>
     >();
   });
 

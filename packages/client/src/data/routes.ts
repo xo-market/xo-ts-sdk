@@ -156,6 +156,19 @@ export const routes = {
   'rewards.myGroup': get('/api/liquidity-rewards/groups/:groupId/me', 'shared'),
   'rewards.leaderboard': get('/api/liquidity-rewards/leaderboard', 'shared'),
   'rewards.myRank': get('/api/liquidity-rewards/leaderboard/me', 'shared'),
+  // Stories: fixtures, prices, packs, wins and a shared story are public; the account's own
+  // stories, boosts and quotes need the key.
+  'stories.fixtures': get('/api/stories/fixtures'),
+  'stories.fixturePrices': get('/api/stories/fixtures/prices'),
+  'stories.fixtureMarkets': get('/api/stories/fixtures/:id/markets'),
+  'stories.search': get('/api/stories/search'),
+  'stories.packs': get('/api/stories/packs'),
+  'stories.wins': get('/api/stories/wins'),
+  'stories.shared': get('/api/stories/shared/:shareId'),
+  'stories.quotePreview': get('/api/stories/quotes/preview'),
+  'stories.mine': get('/api/stories/mine', 'shared'),
+  'stories.boosts': get('/api/stories/boosts', 'shared'),
+  'stories.quote': get('/api/stories/quotes/:id', 'shared'),
 } as const satisfies Record<string, Route>;
 
 export type RouteKey = keyof typeof routes;

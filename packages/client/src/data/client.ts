@@ -2,6 +2,7 @@ import type { Session } from '../auth/session';
 import { UserInputError } from '../core/errors';
 import type { Transport } from '../core/transport';
 import { closedObject } from '../orderbook/internal';
+import { StoriesApi } from '../stories/reads';
 import { AccountApi, MfaApi, ProfilesApi, SettingsApi } from './account';
 import { ActivityApi } from './activity';
 import { coverage, type DataCoverage } from './coverage';
@@ -170,6 +171,8 @@ export class DataClient {
   readonly settings: SettingsApi;
   /** The account's multi-factor authentication status. */
   readonly mfa: MfaApi;
+  /** Stories: fixtures, prices, packs, wins, shared stories, and the account's own stories. */
+  readonly stories: StoriesApi;
   /** The routes this client covers and the ones it skips, with the reason. */
   readonly coverage: DataCoverage = coverage;
 
@@ -196,5 +199,6 @@ export class DataClient {
     this.profiles = new ProfilesApi(deps);
     this.settings = new SettingsApi(deps);
     this.mfa = new MfaApi(deps);
+    this.stories = new StoriesApi(deps);
   }
 }

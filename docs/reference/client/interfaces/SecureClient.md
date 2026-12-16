@@ -1725,6 +1725,44 @@ console.log(series.title, series.active);
 
 ***
 
+### fetchSharedStory()
+
+```ts
+fetchSharedStory(request, options?): Promise<SharedStory>;
+```
+
+Reads a story shared by link, by the share id at the end of the link.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchSharedStoryRequest`](../type-aliases/FetchSharedStoryRequest.md) | The `shareId`. See [FetchSharedStoryRequest](../type-aliases/FetchSharedStoryRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`SharedStory`](../type-aliases/SharedStory.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `request_rejected` with status 404 for an
+  unknown share id, and the read errors when the request fails.
+
+#### Example
+
+```ts
+const story = await client.fetchSharedStory({ shareId: 'aZ3kQ9xT0b' });
+console.log(story.status, story.odds, story.legs.length);
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchSharedStory`](PublicClient.md#fetchsharedstory)
+
+***
+
 ### fetchSmartWalletAddress()
 
 ```ts
@@ -1855,6 +1893,270 @@ console.log(spreads[yesAssetId] ?? 'no spread');
 #### Inherited from
 
 [`PublicClient`](PublicClient.md).[`fetchSpreads`](PublicClient.md#fetchspreads)
+
+***
+
+### fetchStoryBoosts()
+
+```ts
+fetchStoryBoosts(options?): Promise<StoryBoosts>;
+```
+
+Reads the boosted stories the account can still place today, and when the count resets.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`StoryBoosts`](../type-aliases/StoryBoosts.md)\>
+
+#### Throws
+
+`invalid_request_options` for bad options, `client_closed`
+  after [close](#close) or [endAuthentication](#endauthentication), `auth_required` when the account has no
+  key, and the read errors.
+
+#### Example
+
+```ts
+const boosts = await client.fetchStoryBoosts();
+console.log(boosts.enabled, boosts.left, boosts.resetsAt);
+```
+
+***
+
+### fetchStoryFixtureMarkets()
+
+```ts
+fetchStoryFixtureMarkets(request, options?): Promise<StoryFixtureMarkets>;
+```
+
+Reads the outcomes a story can pick on one fixture, each with its odds and whether it can be
+picked now, and the players they name.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchStoryFixtureMarketsRequest`](../type-aliases/FetchStoryFixtureMarketsRequest.md) | The `fixtureId`. See [FetchStoryFixtureMarketsRequest](../type-aliases/FetchStoryFixtureMarketsRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`StoryFixtureMarkets`](../type-aliases/StoryFixtureMarkets.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `request_rejected` with status 404 for a fixture
+  that is not open, and the read errors when the request fails.
+
+#### Example
+
+```ts
+const { markets } = await client.fetchStoryFixtureMarkets({ fixtureId: '202612192C381E1A' });
+console.log(markets.filter((market) => market.available).map((market) => market.label));
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchStoryFixtureMarkets`](PublicClient.md#fetchstoryfixturemarkets)
+
+***
+
+### fetchStoryFixturePrices()
+
+```ts
+fetchStoryFixturePrices(options?): Promise<StoryFixturePrices>;
+```
+
+Reads the main prices of every open fixture at once: the winner, and the total and spread
+where there are some.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`StoryFixturePrices`](../type-aliases/StoryFixturePrices.md)\>
+
+#### Throws
+
+`invalid_request_options` for bad options, and the
+  read errors when the request fails.
+
+#### Example
+
+```ts
+const prices = await client.fetchStoryFixturePrices();
+console.log(prices.pricedAt, prices.fixtures.length);
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchStoryFixturePrices`](PublicClient.md#fetchstoryfixtureprices)
+
+***
+
+### fetchStoryLimits()
+
+```ts
+fetchStoryLimits(options?): Promise<StoryLimits>;
+```
+
+Reads the limits a story must keep to: its stake, its number of legs, its odds and its
+payout, and the sports that take several legs on one match.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`StoryLimits`](../type-aliases/StoryLimits.md)\>
+
+#### Throws
+
+`invalid_request_options` for bad options, and the read
+  errors when the request fails.
+
+#### Example
+
+```ts
+const limits = await client.fetchStoryLimits();
+console.log(limits.minStake, limits.maxStake, limits.maxLegs);
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchStoryLimits`](PublicClient.md#fetchstorylimits)
+
+***
+
+### fetchStoryQuote()
+
+```ts
+fetchStoryQuote(request, options?): Promise<StoryQuote>;
+```
+
+Reads one of the account's quotes: its price while it is open (`state` `'QUOTED'`), or the
+story placed from it, with the state of the placing, once it was accepted.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchStoryQuoteRequest`](../type-aliases/FetchStoryQuoteRequest.md) | The `quoteId`. See [FetchStoryQuoteRequest](../type-aliases/FetchStoryQuoteRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`StoryQuote`](../type-aliases/StoryQuote.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `client_closed` after [close](#close) or
+  [endAuthentication](#endauthentication), `auth_required` when the account has no key, a 404
+  `RequestRejectedError` for a quote that is not the account's, and the read errors.
+
+#### Example
+
+```ts
+const quote = await client.fetchStoryQuote({ quoteId });
+console.log(quote.state, quote.story?.status ?? 'not placed');
+```
+
+***
+
+### fetchStoryQuotePreview()
+
+```ts
+fetchStoryQuotePreview(request, options?): Promise<StoryQuotePreview>;
+```
+
+Prices a story before it is quoted: its odds for the legs, and what a stake would cost and
+pay. The price is indicative; a quote fixes it.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchStoryQuotePreviewRequest`](../type-aliases/FetchStoryQuotePreviewRequest.md) | The `legs` and an optional `stake` in USD. See [FetchStoryQuotePreviewRequest](../type-aliases/FetchStoryQuotePreviewRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`StoryQuotePreview`](../type-aliases/StoryQuotePreview.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `request_rejected` for legs that cannot be
+  combined, and the read errors when the request fails.
+
+#### Example
+
+```ts
+const preview = await client.fetchStoryQuotePreview({
+  legs: [
+    { fixtureId: '2026121668E8BF2E', key: 'full:result:home' },
+    { fixtureId: '2026121669F0BE8A', key: 'full:result:home' },
+  ],
+  stake: '5',
+});
+console.log(preview.odds, preview.payout, preview.warnings);
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchStoryQuotePreview`](PublicClient.md#fetchstoryquotepreview)
+
+***
+
+### fetchStorySearchResults()
+
+```ts
+fetchStorySearchResults(request, options?): Promise<StorySearchResults>;
+```
+
+Finds the open fixtures and the players whose names match a query.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchStorySearchResultsRequest`](../type-aliases/FetchStorySearchResultsRequest.md) | The `query`, 2 to 64 characters. See [FetchStorySearchResultsRequest](../type-aliases/FetchStorySearchResultsRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`StorySearchResults`](../type-aliases/StorySearchResults.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, and the read errors when the request fails.
+
+#### Example
+
+```ts
+const results = await client.fetchStorySearchResults({ query: 'haaland' });
+console.log(results.players.map((player) => player.name));
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchStorySearchResults`](PublicClient.md#fetchstorysearchresults)
 
 ***
 
@@ -2706,6 +3008,46 @@ const second = await markets.from(first.nextCursor).firstPage();
 
 ***
 
+### listMyStories()
+
+```ts
+listMyStories(request?, options?): Paginated<Story>;
+```
+
+Lists the account's stories, newest first, a page at a time: each with its legs and how they
+went, its stake and payout, the market it was placed as, the account's position in it and
+what it can claim.
+
+Reading the list makes one request per page. Nothing is requested until the list is read. A
+bad request or option throws at once.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request?` | [`ListMyStoriesRequest`](../type-aliases/ListMyStoriesRequest.md) | The `status` (`'open'`, `'settled'` or `'all'`) and the page size. See [ListMyStoriesRequest](../type-aliases/ListMyStoriesRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of each request. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`Story`](../type-aliases/Story.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page
+  of this list, `client_closed` after [close](#close) or [endAuthentication](#endauthentication),
+  `auth_required` when the account has no key, and the read errors when a page fails.
+
+#### Example
+
+```ts
+const page = await client.listMyStories({ status: 'open' }).firstPage();
+console.log(page.items.map((story) => `${story.status} ${story.payout}`));
+```
+
+***
+
 ### listOpenOrders()
 
 ```ts
@@ -3115,6 +3457,125 @@ console.log(page.items.map((series) => series.title));
 #### Inherited from
 
 [`PublicClient`](PublicClient.md).[`listSeries`](PublicClient.md#listseries)
+
+***
+
+### listStoryFixtures()
+
+```ts
+listStoryFixtures(options?): Paginated<StoryFixture>;
+```
+
+Lists the open sports fixtures a story can pick from, each with its teams, its kickoff and
+the time it stops taking stories. They come as one page.
+
+Nothing is requested until the list is read. A bad option throws at once.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`StoryFixture`](../type-aliases/StoryFixture.md)\>
+
+#### Throws
+
+`invalid_request_options` for bad options, and the read
+  errors when the request fails.
+
+#### Example
+
+```ts
+const page = await client.listStoryFixtures().firstPage();
+console.log(page.items.map((fixture) => `${fixture.home.name} v ${fixture.away.name}`));
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`listStoryFixtures`](PublicClient.md#liststoryfixtures)
+
+***
+
+### listStoryPacks()
+
+```ts
+listStoryPacks(options?): Paginated<StoryPack>;
+```
+
+Lists the featured packs on sale: ready-made stories with a boosted price and a limited
+number of seats. They come as one page.
+
+Nothing is requested until the list is read. A bad option throws at once.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`StoryPack`](../type-aliases/StoryPack.md)\>
+
+#### Throws
+
+`invalid_request_options` for bad options, and the read errors
+  when the request fails.
+
+#### Example
+
+```ts
+const page = await client.listStoryPacks().firstPage();
+console.log(page.items.map((pack) => `${pack.name}: ${pack.seatsLeft} left`));
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`listStoryPacks`](PublicClient.md#liststorypacks)
+
+***
+
+### listStoryWins()
+
+```ts
+listStoryWins(request?, options?): Paginated<StoryWin>;
+```
+
+Lists the stories that won, a page at a time, sorted by multiplier, payout or time.
+
+Reading the list makes one request per page, up to page 50. Nothing is requested until the
+list is read. A bad request or option throws at once.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request?` | [`ListStoryWinsRequest`](../type-aliases/ListStoryWinsRequest.md) | The sort, the period and the page size. See [ListStoryWinsRequest](../type-aliases/ListStoryWinsRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of each request. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`StoryWin`](../type-aliases/StoryWin.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page
+  of this list, `pagination_limit` past page 50, and the read errors when a page fails.
+
+#### Example
+
+```ts
+const page = await client.listStoryWins({ sort: 'payout', period: 'today' }).firstPage();
+console.log(page.items.map((win) => `${win.user.username} won ${win.payout}`));
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`listStoryWins`](PublicClient.md#liststorywins)
 
 ***
 

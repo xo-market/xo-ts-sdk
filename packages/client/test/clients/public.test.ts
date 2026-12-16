@@ -15,6 +15,7 @@ import * as marketData from '../../src/actions/marketData';
 import * as markets from '../../src/actions/markets';
 import * as profiles from '../../src/actions/profiles';
 import * as rewards from '../../src/actions/rewards';
+import * as stories from '../../src/actions/stories';
 import * as wallets from '../../src/actions/wallets';
 import { isPublicClient, isSecureClient } from '../../src/clients/guards';
 import { createPublicClient } from '../../src/clients/public';
@@ -43,6 +44,7 @@ const ACTION_MODULES = [
   markets,
   profiles,
   rewards,
+  stories,
   wallets,
 ] as const;
 
@@ -220,6 +222,9 @@ describe('the members of a public client', () => {
       'fetchTradingApprovalsState',
       'listRewardsLeaderboard',
       'fetchRewardsLeaderboardStanding',
+      'listMyStories',
+      'fetchStoryBoosts',
+      'fetchStoryQuote',
     ];
     const expected = [
       ...names.filter((name) => !signedInOnly.includes(name)),

@@ -42,6 +42,11 @@ import type {
 } from '../actions/rewards';
 import * as rewards from '../actions/rewards';
 import type {
+  FetchStoryQuoteRequest,
+  ListMyStoriesRequest,
+} from '../actions/stories';
+import * as stories from '../actions/stories';
+import type {
   EventOf,
   ExactSpecs,
   SubscriptionSpec,
@@ -129,6 +134,7 @@ import type {
   UserRewards,
   UserRewardsEpoch,
 } from '../models/rewards';
+import type { Story, StoryBoosts, StoryQuote } from '../models/stories';
 import type { Trade } from '../models/trades';
 import { OrderbookClient } from '../orderbook/client';
 import { closedObject } from '../orderbook/internal';
@@ -1631,6 +1637,62 @@ export interface SecureClient extends PublicClient {
     request?: SecureListUserRewardsOrdersRequest,
     options?: RequestOptions,
   ): Paginated<RewardsOrder>;
+
+  /**
+   * Lists the account's stories, newest first, a page at a time: each with its legs and how they
+   * went, its stake and payout, the market it was placed as, the account's position in it and
+   * what it can claim.
+   *
+   * Reading the list makes one request per page. Nothing is requested until the list is read. A
+   * bad request or option throws at once.
+   *
+   * @param request - The `status` (`'open'`, `'settled'` or `'all'`) and the page size. See
+   *   {@link ListMyStoriesRequest}.
+   * @param options - Cancel, timeout and retries of each request.
+   * @throws {ListMyStoriesError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page
+   *   of this list, `client_closed` after {@link close} or {@link endAuthentication},
+   *   `auth_required` when the account has no key, and the read errors when a page fails.
+   * @example
+   * const page = await client.listMyStories({ status: 'open' }).firstPage();
+   * console.log(page.items.map((story) => `${story.status} ${story.payout}`));
+   */
+  listMyStories(
+    request?: ListMyStoriesRequest,
+    options?: RequestOptions,
+  ): Paginated<Story>;
+
+  /**
+   * Reads the boosted stories the account can still place today, and when the count resets.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchStoryBoostsError} `invalid_request_options` for bad options, `client_closed`
+   *   after {@link close} or {@link endAuthentication}, `auth_required` when the account has no
+   *   key, and the read errors.
+   * @example
+   * const boosts = await client.fetchStoryBoosts();
+   * console.log(boosts.enabled, boosts.left, boosts.resetsAt);
+   */
+  fetchStoryBoosts(options?: RequestOptions): Promise<StoryBoosts>;
+
+  /**
+   * Reads one of the account's quotes: its price while it is open (`state` `'QUOTED'`), or the
+   * story placed from it, with the state of the placing, once it was accepted.
+   *
+   * @param request - The `quoteId`. See {@link FetchStoryQuoteRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchStoryQuoteError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `client_closed` after {@link close} or
+   *   {@link endAuthentication}, `auth_required` when the account has no key, a 404
+   *   `RequestRejectedError` for a quote that is not the account's, and the read errors.
+   * @example
+   * const quote = await client.fetchStoryQuote({ quoteId });
+   * console.log(quote.state, quote.story?.status ?? 'not placed');
+   */
+  fetchStoryQuote(
+    request: FetchStoryQuoteRequest,
+    options?: RequestOptions,
+  ): Promise<StoryQuote>;
 }
 
 /**
@@ -1692,6 +1754,9 @@ export const secureActions = {
   fetchUserRewards: rewards.secureFetchUserRewards,
   fetchUserRewardsEpoch: rewards.secureFetchUserRewardsEpoch,
   listUserRewardsOrders: rewards.secureListUserRewardsOrders,
+  listMyStories: stories.listMyStories,
+  fetchStoryBoosts: stories.fetchStoryBoosts,
+  fetchStoryQuote: stories.fetchStoryQuote,
 } as const;
 
 /** Every action of a secure client. */
@@ -1739,6 +1804,10 @@ const IMMEDIATE: Readonly<Record<ImmediateName<typeof allActions>, true>> = {
   listBridgeTransfers: true,
   listBridgeHistory: true,
   listRewardsLeaderboard: true,
+  listStoryFixtures: true,
+  listStoryPacks: true,
+  listStoryWins: true,
+  listMyStories: true,
 };
 
 const OPTION_KEYS = [

@@ -12,6 +12,7 @@ import {
 } from './mockBackendData';
 import { installRewardsData } from './mockRewardsData';
 import { installSearchData } from './mockSearchData';
+import { installStoriesData } from './storiesFixtures';
 import { testEnv } from './testEnv';
 
 export const env = testEnv;
@@ -48,6 +49,7 @@ export function dataRig(server: SetupServer, o: DataRigOptions = {}) {
   const account = installAccountData(server, backend);
   const rewards = installRewardsData(server, backend);
   installSearchData(server, backend);
+  installStoriesData(server, backend);
   const session = o.session
     ? new Session({
         env,

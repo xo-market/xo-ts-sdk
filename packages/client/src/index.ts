@@ -447,6 +447,68 @@ export type {
 } from './models/rewards';
 
 // ---------------------------------------------------------------------------
+// Stories
+// ---------------------------------------------------------------------------
+
+export {
+  FetchSharedStoryError,
+  type FetchSharedStoryRequest,
+  FetchStoryBoostsError,
+  FetchStoryFixtureMarketsError,
+  type FetchStoryFixtureMarketsRequest,
+  FetchStoryFixturePricesError,
+  FetchStoryLimitsError,
+  FetchStoryQuoteError,
+  FetchStoryQuotePreviewError,
+  type FetchStoryQuotePreviewRequest,
+  type FetchStoryQuoteRequest,
+  FetchStorySearchResultsError,
+  type FetchStorySearchResultsRequest,
+  ListMyStoriesError,
+  type ListMyStoriesRequest,
+  ListStoryFixturesError,
+  ListStoryPacksError,
+  ListStoryWinsError,
+  type ListStoryWinsRequest,
+  type MyStoriesFilter,
+  StoryListError,
+  StoryReadError,
+  type StoryWinsPeriod,
+  type StoryWinsSort,
+} from './actions/stories';
+export type {
+  SharedStory,
+  Story,
+  StoryBoostCurve,
+  StoryBoosts,
+  StoryFixture,
+  StoryFixtureMarkets,
+  StoryFixturePrice,
+  StoryFixturePrices,
+  StoryLeg,
+  StoryLegResult,
+  StoryLimits,
+  StoryMarket,
+  StoryMarketState,
+  StoryPack,
+  StoryPackPick,
+  StoryPick,
+  StoryPlayer,
+  StoryPrice,
+  StoryQuote,
+  StoryQuotePreview,
+  StoryQuoteState,
+  StoryScore,
+  StorySearchResults,
+  StorySport,
+  StoryStatus,
+  StoryTeam,
+  StoryUnavailableReason,
+  StoryWin,
+  StoryWinLeg,
+} from './models/stories';
+
+// ---------------------------------------------------------------------------
 // Realtime
 // ---------------------------------------------------------------------------
 
