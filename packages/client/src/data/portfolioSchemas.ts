@@ -27,7 +27,8 @@ import { decimalString, type MarketStatus, pageOf, rawUnits } from './schemas';
 
 const timestamp = z.string();
 
-const MARKET_STATUS_VALUES = [
+/** Every market status the backend sends today. */
+export const MARKET_STATUS_VALUES = [
   'PENDING',
   'ACTIVE',
   'PAUSED',

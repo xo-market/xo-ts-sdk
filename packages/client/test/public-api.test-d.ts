@@ -532,9 +532,13 @@ describe('SecureClient', () => {
       | 'listPositions'
       | 'fetchPortfolioValue'
       | 'fetchUserPnl'
+      | 'fetchAccountPnl'
       | 'listActivity'
       | 'fetchUserStats'
       | 'fetchProfile'
+      | 'fetchTradingSettings'
+      | 'updateTradingSettings'
+      | 'fetchMfaStatus'
       | 'listApiKeys'
       | 'fetchBalances'
       | 'fetchTradingApprovalsState'
@@ -791,6 +795,11 @@ describe('SecureClient', () => {
     void client.mergePositions({ conditionId: '0x01' }, { timeout: 1_000 });
     // @ts-expect-error nor a redeem of every market
     void client.redeemAllPositions({ retries: 0 });
+    void client.updateTradingSettings(
+      { maxSlippagePercent: { pulse: 5 } },
+      // @ts-expect-error nor a change of the trading settings
+      { retries: 1 },
+    );
     void client.withdraw(
       { asset: 'evm:8453:0x01', amount: '1', recipient: '0x01' },
       // @ts-expect-error nor a withdrawal

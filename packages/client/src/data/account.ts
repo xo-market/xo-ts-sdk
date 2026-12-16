@@ -8,8 +8,14 @@ import {
   ApiKeysSchema,
   BridgeActivitiesPageSchema,
   type BridgeActivity,
+  type MfaStatus,
+  MfaStatusSchema,
+  type ProfilePnl,
+  ProfilePnlSchema,
   type PublicProfile,
   PublicProfileSchema,
+  type TradingSettings,
+  TradingSettingsSchema,
   type UserStats,
   UserStatsSchema,
 } from './accountSchemas';
@@ -122,5 +128,62 @@ export class ProfilesApi {
       params: { username: usernameSegment(username) },
       call,
     });
+  }
+
+  /**
+   * A user's PnL (`GET /profiles/:username/pnl`): the same answer as `pnl.me()` for the
+   * account, under `pnl`. A private profile answers `hidden: true` and `pnl: null`: only a
+   * signed-in web session of its owner sees it, never an API key.
+   *
+   * @throws {UserInputError} For an empty or malformed username, before any request.
+   * @throws {RequestRejectedError} Status 404, when there is no such user.
+   */
+  async pnl(username: string, call?: CallOptions): Promise<ProfilePnl> {
+    return this.deps.get('profiles.pnl', ProfilePnlSchema, {
+      params: { username: usernameSegment(username) },
+      call,
+    });
+  }
+}
+
+/**
+ * The account's settings. Both routes are `shared`: the read needs `account:read`, the write
+ * `account:write`.
+ */
+export class SettingsApi {
+  /** @internal Made by `DataClient`, which owns the transport and the session. */
+  constructor(private readonly deps: DataDeps) {}
+
+  /**
+   * The saved max slippage, in percent, per market family
+   * (`GET /users/me/trading-settings`). A family with nothing saved is left out.
+   */
+  async trading(call?: CallOptions): Promise<TradingSettings> {
+    return this.deps.get('settings.trading', TradingSettingsSchema, { call });
+  }
+
+  /**
+   * Replaces the saved max slippage (`PUT /users/me/trading-settings`, `account:write`): a
+   * family left out is cleared. Sent once, never retried. The body goes as it is given: the
+   * caller checks it.
+   *
+   * @throws {RequestRejectedError} Status 400 for a value outside 0.1 to 100 or with more than
+   *   one decimal, or an unknown family; 403 for a key without `account:write`.
+   */
+  async updateTrading(body: TradingSettings): Promise<TradingSettings> {
+    return this.deps.put('settings.updateTrading', TradingSettingsSchema, {
+      body,
+    });
+  }
+}
+
+/** Multi-factor authentication. The status is `shared` (`account:read`). */
+export class MfaApi {
+  /** @internal Made by `DataClient`, which owns the transport and the session. */
+  constructor(private readonly deps: DataDeps) {}
+
+  /** Whether the account has withdrawal MFA on (`GET /mfa/status`). */
+  async status(call?: CallOptions): Promise<MfaStatus> {
+    return this.deps.get('mfa.status', MfaStatusSchema, { call });
   }
 }

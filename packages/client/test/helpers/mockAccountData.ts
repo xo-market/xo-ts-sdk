@@ -634,6 +634,203 @@ function keyRow(id: number, prefix: string, revoked: boolean) {
   };
 }
 
+/** A username whose profile is private: its PnL answers `hidden: true` and no figures. */
+export const PRIVATE_USER = 'quiet_one';
+
+/** A market key that is a contract address, not a condition id (a market off the order book). */
+export const PULSE_CONTRACT = `0x${'5e'.repeat(20)}`;
+
+/**
+ * The account's PnL (`GET /users/me/pnl`, and `pnl` of `GET /profiles/:username/pnl`): the live
+ * mainnet answer of a public profile (2026-12-16), with a fifth position built from the
+ * presenter's example values (a partial sale quote, no position id, no `valuedBy`).
+ */
+export function accountPnlFixture(): Record<string, unknown> {
+  const quote = (
+    fillable: string,
+    gross: string | null,
+    bookAsOf: string,
+  ): Record<string, unknown> => ({
+    fillableShares: fillable,
+    grossProceeds: gross,
+    estimatedFees: gross === null ? null : '0.000000',
+    netProceeds: gross,
+    partial: null,
+    onlyOwnBids: false,
+    bookAsOf,
+  });
+  const live = (
+    positionId: number,
+    contractMarketId: string,
+    o: Record<string, unknown>,
+  ): Record<string, unknown> => ({
+    positionId,
+    contractMarketId,
+    outcomeIndex: 0,
+    marketType: 2,
+    marketStatus: 'ACTIVE',
+    realizedPnl: '0.000000',
+    ...o,
+  });
+  return {
+    asOf: '2026-12-16T16:48:13.683Z',
+    policy: 'mark',
+    totals: {
+      cash: '2.065146',
+      positionsValue: '2.415511',
+      claimable: '0.000000',
+      portfolioValue: '4.480657',
+      realizedPnl: '128.363546',
+      otherIncome: '0.000000',
+      unrealizedPnl: '-3.853906',
+      unclaimedPnl: '0.000000',
+      totalPnl: '124.509639',
+      complete: false,
+      coverage: {
+        positions: 4,
+        byBook: 2,
+        byPayout: 0,
+        byMark: 2,
+        unvalued: 0,
+      },
+    },
+    positions: [
+      live(
+        841927,
+        '0x4eb60b0d7ae78871bae9ded19acb63fc072082171e0e48ed3a3cca513c135a81',
+        {
+          shares: '3.999999',
+          freeShares: '3.999999',
+          remainingCost: '1.880000',
+          value: '1.447999',
+          unrealizedPnl: '-0.432000',
+          totalPnl: '-0.432000',
+          valuation: 'executable',
+          valuedBy: 'book',
+          quote: quote('3.999999', '1.447999', '2026-12-16T11:33:35.741Z'),
+        },
+      ),
+      live(
+        811917,
+        '0x9d8b854b55751fe1776b2c03476b1df30065b07a51a977e1c5b3bd26830a60f0',
+        {
+          shares: '3.773580',
+          freeShares: '3.773580',
+          remainingCost: '0.999998',
+          value: '0.083018',
+          unrealizedPnl: '-0.916979',
+          totalPnl: '-0.916979',
+          valuation: 'executable',
+          valuedBy: 'book',
+          quote: quote('3.773580', '0.083018', '2026-12-16T16:48:05.741Z'),
+        },
+      ),
+      live(
+        761504,
+        '0x82711370fba213047cd7078290eb9091cd0da0bff3a2dfe0fa5ae016ee2faf23',
+        {
+          outcomeIndex: 1,
+          marketType: 4,
+          shares: '0.999999',
+          freeShares: '0.999999',
+          remainingCost: '0.389422',
+          value: '0.499999',
+          unrealizedPnl: '0.110577',
+          totalPnl: '0.110577',
+          valuation: 'no_executable_quote',
+          valuedBy: 'mark',
+          quote: quote('0.000000', null, '2026-10-16T10:04:45.337Z'),
+        },
+      ),
+      live(
+        696719,
+        '0x4cd633e8cf6b6f448c76a39f2b30d9c709fe2bef1f814a9730d4790169948400',
+        {
+          shares: '9.493667',
+          freeShares: '0.000000',
+          remainingCost: '2.999998',
+          value: '0.384493',
+          unrealizedPnl: '-2.615504',
+          totalPnl: '-2.615504',
+          valuation: 'shares_reserved',
+          valuedBy: 'mark',
+          quote: quote('0.000000', null, '2026-12-16T16:33:35.742Z'),
+        },
+      ),
+      {
+        positionId: null,
+        contractMarketId: PULSE_CONTRACT,
+        outcomeIndex: null,
+        marketType: null,
+        marketStatus: null,
+        shares: '100.000000',
+        freeShares: null,
+        remainingCost: null,
+        realizedPnl: null,
+        value: null,
+        unrealizedPnl: null,
+        totalPnl: null,
+        valuation: 'partial',
+        valuedBy: null,
+        quote: {
+          fillableShares: '100.000000',
+          grossProceeds: '60.000000',
+          estimatedFees: '1.440000',
+          netProceeds: '58.560000',
+          partial: {
+            shares: '30.000000',
+            netProceeds: '17.604000',
+            assignedCost: '12.000000',
+            pnl: '5.604000',
+          },
+          onlyOwnBids: false,
+          bookAsOf: null,
+        },
+      },
+    ],
+  };
+}
+
+/** The families of `maxSlippagePct`, as the backend keeps them. */
+const SLIPPAGE_FAMILIES = ['pulse', 'convictions', 'predictions'] as const;
+type SlippageFamily = (typeof SLIPPAGE_FAMILIES)[number];
+
+/**
+ * The backend's check of a `PUT /users/me/trading-settings` body (the DTO under the global
+ * `whitelist` and `forbidNonWhitelisted` pipe): the messages it answers 400 with, none when the
+ * body is valid.
+ */
+function tradingSettingsProblems(body: unknown): string[] {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return ['maxSlippagePct must be an object'];
+  }
+  const problems = Object.keys(body)
+    .filter((key) => key !== 'maxSlippagePct')
+    .map((key) => `property ${key} should not exist`);
+  const pct = (body as { maxSlippagePct?: unknown }).maxSlippagePct;
+  if (typeof pct !== 'object' || pct === null || Array.isArray(pct)) {
+    return [...problems, 'maxSlippagePct must be an object'];
+  }
+  for (const [key, value] of Object.entries(pct)) {
+    if (!(SLIPPAGE_FAMILIES as readonly string[]).includes(key)) {
+      problems.push(`maxSlippagePct.property ${key} should not exist`);
+    } else if (
+      typeof value !== 'number' ||
+      !Number.isFinite(value) ||
+      !/^\d+(\.\d)?$/.test(String(value))
+    ) {
+      problems.push(
+        `maxSlippagePct.${key} must be a number conforming to the specified constraints`,
+      );
+    } else if (value < 0.1) {
+      problems.push(`maxSlippagePct.${key} must not be less than 0.1`);
+    } else if (value > 100) {
+      problems.push(`maxSlippagePct.${key} must not be greater than 100`);
+    }
+  }
+  return problems;
+}
+
 /** The state of the account fake that a test may read or change. */
 export interface AccountData {
   /**
@@ -646,6 +843,12 @@ export interface AccountData {
   revoked: Set<number>;
   /** Open orders in the fake, newest first. */
   openOrders: number;
+  /** The saved max-slippage % per family; a family left out has nothing saved. */
+  tradingSettings: Partial<Record<SlippageFamily, number>>;
+  /** The decoded body of every `PUT /users/me/trading-settings`, oldest first. */
+  tradingSettingsBodies: unknown[];
+  /** What `GET /mfa/status` answers. */
+  mfa: { enrolled: boolean; recoveryCodesRemaining: number };
 }
 
 /**
@@ -661,6 +864,9 @@ export function installAccountData(
     publicPortfolioIgnoresPage: true,
     revoked: new Set(),
     openOrders: OPEN_ORDER_COUNT,
+    tradingSettings: { pulse: 25, predictions: 5 },
+    tradingSettingsBodies: [],
+    mfa: { enrolled: true, recoveryCodesRemaining: 8 },
   };
   const { route } = routing(backend);
 
@@ -959,6 +1165,41 @@ export function installAccountData(
       }),
     ),
 
+    // Bare @Query('refresh') and @Query('contractMarketId'): no whitelist.
+    http.get(
+      `${BASE}/users/me/pnl`,
+      shared(() => accountPnlFixture()),
+    ),
+
+    // --- settings and MFA ------------------------------------------------------------
+    http.get(
+      `${BASE}/users/me/trading-settings`,
+      shared(() => ({ maxSlippagePct: { ...state.tradingSettings } })),
+    ),
+
+    http.put(`${BASE}/users/me/trading-settings`, async (args) => {
+      const body: unknown = await args.request
+        .clone()
+        .json()
+        .catch(() => undefined);
+      return shared(({ request }) => {
+        state.tradingSettingsBodies.push(body);
+        const problems = tradingSettingsProblems(body);
+        if (problems.length > 0) return badRequest(request.path, problems);
+        // Replaces the saved object: a family left out is not stored.
+        state.tradingSettings = {
+          ...(body as { maxSlippagePct: AccountData['tradingSettings'] })
+            .maxSlippagePct,
+        };
+        return { maxSlippagePct: { ...state.tradingSettings } };
+      })(args);
+    }),
+
+    http.get(
+      `${BASE}/mfa/status`,
+      shared(() => ({ ...state.mfa })),
+    ),
+
     // --- activity --------------------------------------------------------------------
     http.get(
       `${BASE}/users/me/market-activities`,
@@ -1137,6 +1378,20 @@ export function installAccountData(
       }),
     ),
 
+    // A bare @Query('contractMarketId'): no whitelist. A private profile is hidden from anyone
+    // but a signed-in web session of its owner, so from every API key.
+    http.get(
+      `${BASE}/profiles/:username/pnl`,
+      route(({ request, params }) => {
+        const username = params.username?.toLowerCase();
+        if (username === PRIVATE_USER) return { hidden: true, pnl: null };
+        if (username !== PUBLIC_USER.username) {
+          return notFound(request.path, 'User not found');
+        }
+        return { hidden: false, pnl: accountPnlFixture() };
+      }),
+    ),
+
     http.get(
       `${BASE}/profiles/:username`,
       route(({ request, params }) => {
@@ -1162,4 +1417,5 @@ export const fixtures = {
   redeemableFixture,
   profileFixture,
   keyRow,
+  accountPnlFixture,
 };

@@ -2,7 +2,7 @@ import type { Session } from '../auth/session';
 import { UserInputError } from '../core/errors';
 import type { Transport } from '../core/transport';
 import { closedObject } from '../orderbook/internal';
-import { AccountApi, ProfilesApi } from './account';
+import { AccountApi, MfaApi, ProfilesApi, SettingsApi } from './account';
 import { ActivityApi } from './activity';
 import { coverage, type DataCoverage } from './coverage';
 import { EventsApi, SeriesApi } from './events';
@@ -62,7 +62,7 @@ export type { Market } from './schemas';
 export interface DataClientOptions {
   /**
    * The transport of the SDK. The `shared` routes (`markets.tradingStatus()`, the
-   * `portfolio`, `pnl`, `activity` and `account` namespaces, and the `rewards` methods that
+   * `portfolio`, `pnl`, `activity`, `account`, `settings` and `mfa` namespaces, and the `rewards` methods that
    * start with `my`, plus `rewards.leaderboard()`) are sent with its auth provider:
    * install the session on it (`transport.setAuth(session)`) as for the orderbook client. The
    * `public` routes are sent without credentials whatever the transport holds.
@@ -166,6 +166,10 @@ export class DataClient {
   readonly rewards: RewardsApi;
   /** Public profiles by username. */
   readonly profiles: ProfilesApi;
+  /** The account's trading settings: read and replace. */
+  readonly settings: SettingsApi;
+  /** The account's multi-factor authentication status. */
+  readonly mfa: MfaApi;
   /** The routes this client covers and the ones it skips, with the reason. */
   readonly coverage: DataCoverage = coverage;
 
@@ -190,5 +194,7 @@ export class DataClient {
     this.account = new AccountApi(deps);
     this.rewards = new RewardsApi(deps);
     this.profiles = new ProfilesApi(deps);
+    this.settings = new SettingsApi(deps);
+    this.mfa = new MfaApi(deps);
   }
 }

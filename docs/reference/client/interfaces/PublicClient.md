@@ -633,6 +633,43 @@ console.log(prices[assetId]?.BUY);
 
 ***
 
+### fetchProfilePnl()
+
+```ts
+fetchProfilePnl(request, options?): Promise<ProfilePnl>;
+```
+
+Reads the profit and loss of any user by username: the cash, portfolio value, realized,
+unrealized and total profit and loss, and each open position valued at what selling it now
+would return after estimated fees. A figure XO does not know is `null`, never 0. A private
+profile answers `hidden: true` and `pnl: null`. No credentials are sent.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`UsernameRequest`](../type-aliases/UsernameRequest.md) | The user's `username`. |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`ProfilePnl`](../type-aliases/ProfilePnl.md)\>
+
+#### Throws
+
+`invalid_input` for a request without a valid `username`,
+  `invalid_request_options` for bad options, and a 404 [RequestRejectedError](../classes/RequestRejectedError.md) when XO has
+  no such user.
+
+#### Example
+
+```ts
+const { hidden, pnl } = await client.fetchProfilePnl({ username: 'xouser1330' });
+console.log(hidden, pnl?.totals.totalPnl, pnl?.positions.length);
+```
+
+***
+
 ### fetchPublicProfile()
 
 ```ts

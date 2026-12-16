@@ -46,6 +46,19 @@ console.log(`PnL ${pnl.pnl} (${pnl.percentPnl}%)`);
 
 That is the whole account. Pass a `marketId` for one market, or a `positionId` for one position.
 
+`fetchAccountPnl` reads the figures of XO's portfolio page instead: the profit and loss already
+taken as well as the open one, and each open position valued at what selling it now would return
+after fees. A figure XO does not know is `null`. `fetchProfilePnl({ username })` reads the same
+for any public profile.
+
+<!-- snippet: docs/snippets/positions.ts#account-pnl -->
+```ts
+const { totals } = await client.fetchAccountPnl();
+console.log(
+  `Total ${totals.totalPnl}: ${totals.realizedPnl} taken, ${totals.unrealizedPnl} open`,
+);
+```
+
 ## Read activity
 
 <!-- snippet: docs/snippets/positions.ts#activity -->

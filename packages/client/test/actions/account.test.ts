@@ -26,6 +26,7 @@ import {
   installAccountData,
   PNL_MARKET_ID,
   PNL_POSITION_ID,
+  PRIVATE_USER,
   PUBLIC_USER,
 } from '../helpers/mockAccountData';
 import {
@@ -459,10 +460,268 @@ describe('a closed client', () => {
       () => client.listApiKeys(),
       () => client.fetchBalances(),
       () => client.fetchTradingApprovalsState(),
+      () => client.fetchAccountPnl(),
+      () => client.fetchTradingSettings(),
+      () => client.fetchMfaStatus(),
+      () => client.updateTradingSettings({ maxSlippagePercent: { pulse: 5 } }),
     ]) {
       const error = await caught(run);
       expect(error.code).toBe('client_closed');
     }
     expect(data.requests.length).toBe(before);
+  });
+});
+
+describe('fetchAccountPnl', () => {
+  test("the account's totals and live position values, with the key", async () => {
+    const { client, data } = await rig();
+    const pnl = await client.fetchAccountPnl();
+    expect(dataCalls(data)).toEqual(['GET /api/users/me/pnl']);
+    expect(data.requests[0]?.authorization).toMatch(/^Bearer xo_sk_/);
+    expect(pnl.asOf).toBe('2026-12-16T16:48:13.683Z');
+    expect(pnl.policy).toBe('mark');
+    expect(pnl.totals).toEqual({
+      cash: '2.065146',
+      positionsValue: '2.415511',
+      claimableAmount: '0.000000',
+      portfolioValue: '4.480657',
+      realizedPnl: '128.363546',
+      otherIncome: '0.000000',
+      unrealizedPnl: '-3.853906',
+      unclaimedPnl: '0.000000',
+      totalPnl: '124.509639',
+      complete: false,
+      coverage: {
+        positions: 4,
+        byBook: 2,
+        byPayout: 0,
+        byMark: 2,
+        unvalued: 0,
+      },
+    });
+    expect(pnl.positions).toHaveLength(5);
+    expect(pnl.positions[0]).toEqual({
+      positionId: '841927',
+      conditionId:
+        '0x4eb60b0d7ae78871bae9ded19acb63fc072082171e0e48ed3a3cca513c135a81',
+      outcomeIndex: 0,
+      marketStatus: 'ACTIVE',
+      shares: '3.999999',
+      freeShares: '3.999999',
+      remainingCost: '1.880000',
+      realizedPnl: '0.000000',
+      value: '1.447999',
+      unrealizedPnl: '-0.432000',
+      totalPnl: '-0.432000',
+      valuation: 'executable',
+      valuedBy: 'book',
+      quote: {
+        fillableShares: '3.999999',
+        grossProceeds: '1.447999',
+        estimatedFees: '0.000000',
+        netProceeds: '1.447999',
+        partial: null,
+        onlyOwnBids: false,
+        bookAsOf: '2026-12-16T11:33:35.741Z',
+      },
+    });
+    // A market off the order book has no condition id; what XO does not know is null.
+    expect(pnl.positions[4]).toMatchObject({
+      positionId: null,
+      conditionId: null,
+      outcomeIndex: null,
+      marketStatus: null,
+      value: null,
+      valuedBy: null,
+      valuation: 'partial',
+      quote: {
+        partial: {
+          shares: '30.000000',
+          netProceeds: '17.604000',
+          assignedCost: '12.000000',
+          pnl: '5.604000',
+        },
+        bookAsOf: null,
+      },
+    });
+  });
+
+  test('takes no request: anything but options is refused before a request', async () => {
+    const { client, data } = await rig();
+    const error = await caught(() =>
+      client.fetchAccountPnl({ timeout: -1 } as never),
+    );
+    expect(error.code).toBe('invalid_request_options');
+    expect(data.requests).toEqual([]);
+  });
+});
+
+describe('fetchProfilePnl', () => {
+  test('on a public client: the public route, without credentials', async () => {
+    const data = installBackendData(server, { validKeys: [] });
+    installAccountData(server, data);
+    const client = createPublicClient({ environment: testEnv });
+    const pnl = await client.fetchProfilePnl({
+      username: PUBLIC_USER.username,
+    });
+    expect(dataCalls(data)).toEqual([
+      `GET /api/profiles/${PUBLIC_USER.username}/pnl`,
+    ]);
+    expect(data.requests[0]?.authorization).toBeNull();
+    expect(pnl.hidden).toBe(false);
+    expect(pnl.pnl?.totals.totalPnl).toBe('124.509639');
+    expect(pnl.pnl?.positions[1]?.positionId).toBe('811917');
+  });
+
+  test('a private profile is hidden, with no figures', async () => {
+    const { client, data } = await rig();
+    expect(await client.fetchProfilePnl({ username: PRIVATE_USER })).toEqual({
+      hidden: true,
+      pnl: null,
+    });
+    // A public route: the secure client sends no key either.
+    expect(data.requests[0]?.authorization).toBeNull();
+  });
+
+  test('a request without a valid username: invalid_input, nothing sent; an unknown user is a 404', async () => {
+    const { client, data } = await rig();
+    for (const bad of [undefined, {}, { username: '' }, { username: 'a\nb' }]) {
+      const error = await caught(() => client.fetchProfilePnl(bad as never));
+      expect(error.code).toBe('invalid_input');
+    }
+    expect(data.requests).toEqual([]);
+    const missing = await caught(() =>
+      client.fetchProfilePnl({ username: 'nobody_here' }),
+    );
+    expect(missing.status).toBe(404);
+  });
+});
+
+describe('fetchTradingSettings', () => {
+  test('the saved max slippage per market family; a family with nothing saved is null', async () => {
+    const { client, data } = await rig();
+    const settings = await client.fetchTradingSettings();
+    expect(dataCalls(data)).toEqual(['GET /api/users/me/trading-settings']);
+    expect(data.requests[0]?.authorization).toMatch(/^Bearer xo_sk_/);
+    expect(settings).toEqual({
+      maxSlippagePercent: { pulse: '25', convictions: null, predictions: '5' },
+    });
+  });
+});
+
+describe('updateTradingSettings', () => {
+  test('sends one PUT with the settings, and answers the saved ones', async () => {
+    const { client, data, account } = await rig();
+    const saved = await client.updateTradingSettings({
+      maxSlippagePercent: { convictions: '2.5', predictions: 10 },
+    });
+    expect(dataCalls(data)).toEqual(['PUT /api/users/me/trading-settings']);
+    expect(data.requests[0]?.authorization).toMatch(/^Bearer xo_sk_/);
+    // Numbers on the wire, whatever was given.
+    expect(account.tradingSettingsBodies).toEqual([
+      { maxSlippagePct: { convictions: 2.5, predictions: 10 } },
+    ]);
+    // The families left out are cleared.
+    expect(saved).toEqual({
+      maxSlippagePercent: {
+        pulse: null,
+        convictions: '2.5',
+        predictions: '10',
+      },
+    });
+    expect(await client.fetchTradingSettings()).toEqual(saved);
+  });
+
+  test('an empty object clears every family', async () => {
+    const { client, account } = await rig();
+    const saved = await client.updateTradingSettings({
+      maxSlippagePercent: {},
+    });
+    expect(account.tradingSettingsBodies).toEqual([{ maxSlippagePct: {} }]);
+    expect(saved.maxSlippagePercent).toEqual({
+      pulse: null,
+      convictions: null,
+      predictions: null,
+    });
+  });
+
+  test("XO's limits are checked first: invalid_input, mayHaveLanded false, nothing sent", async () => {
+    const { client, data } = await rig();
+    for (const bad of [
+      undefined,
+      {},
+      { maxSlippagePercent: { pulse: 0.05 } },
+      { maxSlippagePercent: { pulse: 100.5 } },
+      { maxSlippagePercent: { pulse: 1.25 } },
+      { maxSlippagePercent: { pulse: '1.25' } },
+      { maxSlippagePercent: { pulse: '1e1' } },
+      { maxSlippagePercent: { pulse: Number.NaN } },
+      { maxSlippagePercent: { pulse: null } },
+      { maxSlippagePercent: { stories: 5 } },
+      { maxSlippagePercent: { pulse: 5 }, extra: true },
+    ]) {
+      const error = await caught(() =>
+        client.updateTradingSettings(bad as never),
+      );
+      expect(error.code, JSON.stringify(bad)).toBe('invalid_input');
+      expect(error.mayHaveLanded).toBe(false);
+    }
+    expect(data.requests).toEqual([]);
+    // The bounds themselves are allowed.
+    await client.updateTradingSettings({
+      maxSlippagePercent: { pulse: 0.1, convictions: '100', predictions: 99.9 },
+    });
+    expect(dataCalls(data)).toEqual(['PUT /api/users/me/trading-settings']);
+  });
+
+  test('is sent once and never retried; a failure after sending says it may have landed', async () => {
+    const { client, data } = await rig();
+    data.override = (request) =>
+      request.method === 'PUT'
+        ? HttpResponse.json({ message: 'Bad Gateway' }, { status: 502 })
+        : undefined;
+    const error = await caught(() =>
+      client.updateTradingSettings({ maxSlippagePercent: { pulse: 5 } }),
+    );
+    expect(error.status).toBe(502);
+    expect(error.mayHaveLanded).toBe(true);
+    expect(dataCalls(data)).toEqual(['PUT /api/users/me/trading-settings']);
+  });
+
+  test('a refusal says it did not land', async () => {
+    const { client, data } = await rig();
+    data.override = (request) =>
+      request.method === 'PUT'
+        ? HttpResponse.json(
+            {
+              statusCode: 403,
+              message: 'Forbidden',
+              error: 'insufficient_scope',
+            },
+            { status: 403 },
+          )
+        : undefined;
+    const error = await caught(() =>
+      client.updateTradingSettings({ maxSlippagePercent: { pulse: 5 } }),
+    );
+    expect(error.status).toBe(403);
+    expect(error.mayHaveLanded).toBe(false);
+  });
+});
+
+describe('fetchMfaStatus', () => {
+  test('whether withdrawal MFA is on, and the recovery codes left', async () => {
+    const { client, data, account } = await rig();
+    expect(await client.fetchMfaStatus()).toEqual({
+      enrolled: true,
+      recoveryCodesRemaining: 8,
+    });
+    expect(dataCalls(data)).toEqual(['GET /api/mfa/status']);
+    expect(data.requests[0]?.authorization).toMatch(/^Bearer xo_sk_/);
+    account.mfa = { enrolled: false, recoveryCodesRemaining: 0 };
+    expect(await client.fetchMfaStatus()).toEqual({
+      enrolled: false,
+      recoveryCodesRemaining: 0,
+    });
   });
 });

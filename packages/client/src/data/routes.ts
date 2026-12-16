@@ -6,7 +6,11 @@
 // - `public` routes are sent with no credentials, even when the client has a session;
 // - `shared` routes accept a session or an `xo_sk` key and are sent with the backend key.
 //   The client refuses them locally (`AuthRequiredError`, nothing sent) when its session has
-//   neither a signer nor a key.
+//   neither a signer nor a key. A `shared` GET needs the key's `account:read` scope, a
+//   `shared` PUT its `account:write` scope.
+//
+// Every route is a read (`GET`) except `settings.updateTrading`, the one write (`PUT`): it is
+// sent once and never retried.
 //
 // `coverage.ts` is built from this table, so a covered route always has a method and a
 // method never calls a route that coverage does not list.
@@ -14,7 +18,7 @@
 export type RouteAccess = 'public' | 'shared';
 
 export interface Route {
-  method: 'GET';
+  method: 'GET' | 'PUT';
   /** The backend route template: `:name` segments are filled from validated values. */
   path: string;
   access: RouteAccess;
@@ -22,6 +26,12 @@ export interface Route {
 
 const get = (path: string, access: RouteAccess = 'public'): Route => ({
   method: 'GET',
+  path,
+  access,
+});
+
+const put = (path: string, access: RouteAccess): Route => ({
+  method: 'PUT',
   path,
   access,
 });
@@ -73,6 +83,9 @@ export const routes = {
   'pnl.summary': get('/api/user/pnl', 'shared'),
   'pnl.market': get('/api/user/pnl/market/:marketId', 'shared'),
   'pnl.position': get('/api/user/pnl/position/:positionId', 'shared'),
+  // The newer account PnL (plural `users`): cash, portfolio value, realized and unrealized
+  // PnL, and each open position valued at what selling it now would return.
+  'pnl.me': get('/api/users/me/pnl', 'shared'),
   // Activity
   'activity.mine': get('/api/users/me/activities', 'shared'),
   'activity.marketActivities': get('/api/users/me/market-activities', 'shared'),
@@ -84,6 +97,12 @@ export const routes = {
   // Public profiles
   'profiles.get': get('/api/profiles/:username'),
   'profiles.stats': get('/api/profiles/:username/stats'),
+  'profiles.pnl': get('/api/profiles/:username/pnl'),
+  // Settings: the max slippage the account saved, per market family.
+  'settings.trading': get('/api/users/me/trading-settings', 'shared'),
+  'settings.updateTrading': put('/api/users/me/trading-settings', 'shared'),
+  // MFA: whether withdrawal MFA is on. Enrolling and disabling stay with the website.
+  'mfa.status': get('/api/mfa/status', 'shared'),
   // Liquidity rewards. `:marketId` is a CLOB condition id (the SDK's `conditionId`). Under
   // `/public/liquidity-rewards` there is no guard; the account's own reads under
   // `/liquidity-rewards` are `shared`. The shared `earning-pools` and `markets/:marketId/config`

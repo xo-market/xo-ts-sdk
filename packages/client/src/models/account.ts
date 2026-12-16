@@ -6,10 +6,16 @@ import { numberToDecimal } from '../core/decimal';
 import type { XoError } from '../core/errors';
 import type { ConditionId, DecimalString, TokenId } from '../core/types';
 import type {
+  AccountPnl as RawAccountPnl,
+  AccountPnlPosition as RawAccountPnlPosition,
+  AccountPnlQuote as RawAccountPnlQuote,
   AccountProfile as RawAccountProfile,
   ApiKeyInfo as RawApiKeyInfo,
+  MfaStatus as RawMfaStatus,
   ProfileBadge as RawProfileBadge,
+  ProfilePnl as RawProfilePnl,
   PublicProfile as RawPublicProfile,
+  TradingSettings as RawTradingSettings,
   UserSocials as RawUserSocials,
   UserStats as RawUserStats,
 } from '../data/accountSchemas';
@@ -499,6 +505,298 @@ export function toMarketPnl(raw: RawPnlMarket): MarketPnl {
     pnl: raw.totalPnl,
     percentPnl: numberToDecimal(raw.totalPnlPercentage, 'percentPnl'),
     positions: raw.positions.map(toPositionPnl),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Account PnL: the totals and each open position valued at what selling it now returns
+// ---------------------------------------------------------------------------
+
+/**
+ * How an open position was valued, in XO's words. A way added later reads as its own string.
+ *
+ * - `executable`: the book can take the whole holding now; valued at the net proceeds.
+ * - `partial`: the book can take part of it now ({@link AccountPnlQuote.partial}).
+ * - `no_executable_quote`: no bid to sell into.
+ * - `shares_reserved`: the shares are held by open sell orders.
+ * - `pending`, `settled`: the market is settling or settled; valued at its payout.
+ * - `unavailable`, `product`, `trading_paused`, `trading_closed`: the position cannot be sold
+ *   on the book now.
+ */
+export type PnlValuation =
+  | 'executable'
+  | 'partial'
+  | 'no_executable_quote'
+  | 'shares_reserved'
+  | 'pending'
+  | 'settled'
+  | 'unavailable'
+  | 'product'
+  | 'trading_paused'
+  | 'trading_closed'
+  | (string & {});
+
+/** What selling a holding now would return, read from the order book. Amounts in dollars. */
+export type AccountPnlQuote = {
+  /** The shares the book can take now. */
+  fillableShares: DecimalString;
+  /** What the sale would bring before fees. `null` when nothing can sell. */
+  grossProceeds: DecimalString | null;
+  /** The estimated taker fee of the sale. `null` when nothing can sell. */
+  estimatedFees: DecimalString | null;
+  /** What the sale would bring after fees. `null` when nothing can sell. */
+  netProceeds: DecimalString | null;
+  /**
+   * When only part of the holding can sell now: the quote for that part, with the cost it is
+   * assigned and its profit or loss. Never the profit or loss of the whole position.
+   */
+  partial: {
+    shares: DecimalString;
+    netProceeds: DecimalString;
+    assignedCost: DecimalString;
+    pnl: DecimalString;
+  } | null;
+  /** The book has bids, and all of them are the holder's own. */
+  onlyOwnBids: boolean;
+  /** When the book was read, as an ISO 8601 time. `null` when XO gave none. */
+  bookAsOf: string | null;
+};
+
+/** One open position of an {@link AccountPnl}. Amounts are in dollars; a figure XO does not know is `null`. */
+export type AccountPnlPosition = {
+  /** XO's id for the position (the `positionId` of a {@link Position}). */
+  positionId: string | null;
+  /** The market's id on the order book. `null` for a market of another kind. */
+  conditionId: ConditionId | null;
+  /** The outcome's index in the market: 0 for Yes, 1 for No. */
+  outcomeIndex: number | null;
+  /** Where the market is in its life. */
+  marketStatus: MarketStatus | null;
+  /** The shares held. */
+  shares: DecimalString;
+  /** The shares not held by open orders (markets of the order book only). */
+  freeShares: DecimalString | null;
+  /** What the shares held cost, buy fees included. */
+  remainingCost: DecimalString | null;
+  /** The profit or loss already taken on this holding. */
+  realizedPnl: DecimalString | null;
+  /** What the shares are worth now: see `valuation`. */
+  value: DecimalString | null;
+  /** `value - remainingCost`. */
+  unrealizedPnl: DecimalString | null;
+  /** `realizedPnl + unrealizedPnl`. */
+  totalPnl: DecimalString | null;
+  /** How the position was valued. */
+  valuation: PnlValuation;
+  /** What the value is based on: the book, a payout or the mark price. `null` when unvalued. */
+  valuedBy: 'book' | 'payout' | 'mark' | (string & {}) | null;
+  /** What selling the holding now would return. `null` when XO did not read the book. */
+  quote: AccountPnlQuote | null;
+};
+
+/** The account-wide totals of an {@link AccountPnl}, in dollars. A figure XO does not know is `null`, never 0. */
+export type AccountPnlTotals = {
+  /** Spendable USDC in the wallet. */
+  cash: DecimalString | null;
+  /** What the open positions are worth. */
+  positionsValue: DecimalString | null;
+  /** Final payouts not claimed yet. */
+  claimableAmount: DecimalString;
+  /** `cash + positionsValue + claimableAmount`. */
+  portfolioValue: DecimalString | null;
+  /** All the profit or loss taken by trading: sales and settlements. */
+  realizedPnl: DecimalString | null;
+  /** Creator, refund and creator-fee income, kept out of the trading profit and loss. */
+  otherIncome: DecimalString | null;
+  /** The profit or loss on the open positions, plus `unclaimedPnl`. */
+  unrealizedPnl: DecimalString | null;
+  /**
+   * The result of won or voided holdings not claimed yet: the payout minus their cost. It is in
+   * `unrealizedPnl`, and moves to `realizedPnl` when claimed, so `totalPnl` does not change.
+   */
+  unclaimedPnl: DecimalString | null;
+  /** `realizedPnl + unrealizedPnl`. */
+  totalPnl: DecimalString | null;
+  /** Every figure is known, and every position is valued by its book or its payout, none by mark. */
+  complete: boolean;
+  /** How many open positions were valued, and how. */
+  coverage: {
+    positions: number;
+    byBook: number;
+    byPayout: number;
+    byMark: number;
+    unvalued: number;
+  };
+};
+
+/**
+ * The profit and loss of an account: its cash, portfolio value, realized and unrealized profit
+ * and loss, and each open position valued at what selling it now would return after estimated
+ * fees.
+ */
+export type AccountPnl = {
+  /** When XO read the figures, as an ISO 8601 time. They can lag the live state by a few seconds. */
+  asOf: string;
+  /**
+   * How a position that cannot sell now is valued: `mark`, at the mark price, or `strict`, not
+   * at all.
+   */
+  policy: 'mark' | 'strict' | (string & {});
+  /** The totals, always of the whole account. */
+  totals: AccountPnlTotals;
+  /** The open positions. */
+  positions: AccountPnlPosition[];
+};
+
+/** The profit and loss of a public profile. */
+export type ProfilePnl = {
+  /**
+   * `true` when the profile is private: `pnl` is then `null`. Only the owner's signed-in web
+   * session sees a private profile, so the SDK never does.
+   */
+  hidden: boolean;
+  /** The user's profit and loss, or `null` when `hidden`. */
+  pnl: AccountPnl | null;
+};
+
+function toAccountPnlQuote(raw: RawAccountPnlQuote): AccountPnlQuote {
+  return {
+    fillableShares: raw.fillableShares,
+    grossProceeds: raw.grossProceeds,
+    estimatedFees: raw.estimatedFees,
+    netProceeds: raw.netProceeds,
+    partial:
+      raw.partial === null
+        ? null
+        : {
+            shares: raw.partial.shares,
+            netProceeds: raw.partial.netProceeds,
+            assignedCost: raw.partial.assignedCost,
+            pnl: raw.partial.pnl,
+          },
+    onlyOwnBids: raw.onlyOwnBids,
+    bookAsOf: raw.bookAsOf,
+  };
+}
+
+function toAccountPnlPosition(raw: RawAccountPnlPosition): AccountPnlPosition {
+  return {
+    positionId: raw.positionId === null ? null : String(raw.positionId),
+    conditionId: conditionIdOrNull(raw.contractMarketId),
+    outcomeIndex: raw.outcomeIndex,
+    marketStatus: raw.marketStatus,
+    shares: raw.shares,
+    freeShares: raw.freeShares,
+    remainingCost: raw.remainingCost,
+    realizedPnl: raw.realizedPnl,
+    value: raw.value,
+    unrealizedPnl: raw.unrealizedPnl,
+    totalPnl: raw.totalPnl,
+    valuation: raw.valuation,
+    valuedBy: raw.valuedBy,
+    quote: raw.quote === null ? null : toAccountPnlQuote(raw.quote),
+  };
+}
+
+/**
+ * Maps the account's profit and loss to the {@link AccountPnl} model.
+ *
+ * @internal
+ */
+export function toAccountPnl(raw: RawAccountPnl): AccountPnl {
+  const { totals } = raw;
+  return {
+    asOf: raw.asOf,
+    policy: raw.policy,
+    totals: {
+      cash: totals.cash,
+      positionsValue: totals.positionsValue,
+      claimableAmount: totals.claimable,
+      portfolioValue: totals.portfolioValue,
+      realizedPnl: totals.realizedPnl,
+      otherIncome: totals.otherIncome,
+      unrealizedPnl: totals.unrealizedPnl,
+      unclaimedPnl: totals.unclaimedPnl,
+      totalPnl: totals.totalPnl,
+      complete: totals.complete,
+      coverage: {
+        positions: totals.coverage.positions,
+        byBook: totals.coverage.byBook,
+        byPayout: totals.coverage.byPayout,
+        byMark: totals.coverage.byMark,
+        unvalued: totals.coverage.unvalued,
+      },
+    },
+    positions: raw.positions.map(toAccountPnlPosition),
+  };
+}
+
+/**
+ * Maps a public profile's profit and loss to the {@link ProfilePnl} model.
+ *
+ * @internal
+ */
+export function toProfilePnl(raw: RawProfilePnl): ProfilePnl {
+  return {
+    hidden: raw.hidden,
+    pnl: raw.pnl === null ? null : toAccountPnl(raw.pnl),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+/**
+ * The account's trading settings: the most a market order may slip, in percent, for each
+ * family of markets. A family with nothing saved is `null`, and XO's default applies to it.
+ */
+export type TradingSettings = {
+  maxSlippagePercent: {
+    /** Pulse markets. */
+    pulse: DecimalString | null;
+    /** Conviction markets. */
+    convictions: DecimalString | null;
+    /** Prediction markets: the markets of the order book. */
+    predictions: DecimalString | null;
+  };
+};
+
+/**
+ * Maps the trading settings to the {@link TradingSettings} model.
+ *
+ * @internal
+ */
+export function toTradingSettings(raw: RawTradingSettings): TradingSettings {
+  const percent = (value: number | undefined, field: string) =>
+    value === undefined ? null : numberToDecimal(value, field);
+  const pct = raw.maxSlippagePct;
+  return {
+    maxSlippagePercent: {
+      pulse: percent(pct.pulse, 'maxSlippagePercent.pulse'),
+      convictions: percent(pct.convictions, 'maxSlippagePercent.convictions'),
+      predictions: percent(pct.predictions, 'maxSlippagePercent.predictions'),
+    },
+  };
+}
+
+/** Whether the account has multi-factor authentication on for its withdrawals. */
+export type MfaStatus = {
+  /** `true` when withdrawals need a code from the account's authenticator app. */
+  enrolled: boolean;
+  /** How many unused recovery codes are left. 0 when MFA is off. */
+  recoveryCodesRemaining: number;
+};
+
+/**
+ * Maps the MFA status to the {@link MfaStatus} model.
+ *
+ * @internal
+ */
+export function toMfaStatus(raw: RawMfaStatus): MfaStatus {
+  return {
+    enrolled: raw.enrolled,
+    recoveryCodesRemaining: raw.recoveryCodesRemaining,
   };
 }
 

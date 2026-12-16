@@ -7,7 +7,7 @@ import type { CallOptions } from '../core/requestOptions';
 import { type DualSchema, parseResponse } from '../core/schema';
 import type { Transport } from '../core/transport';
 import type { Query } from './params';
-import { expandPath, type RouteKey, routes } from './routes';
+import { expandPath, type Route, type RouteKey, routes } from './routes';
 
 /** What a request to one route needs. */
 export interface RouteOptions {
@@ -22,6 +22,12 @@ export interface GetOptions extends RouteOptions {
   call?: CallOptions;
 }
 
+/** What a write to one route needs: the route's values and the JSON body. */
+export interface PutOptions extends RouteOptions {
+  /** Serialized once with `JSON.stringify`. */
+  body: unknown;
+}
+
 /** What the namespaces get from the client. */
 export interface DataDeps {
   /**
@@ -31,6 +37,11 @@ export interface DataDeps {
    * sent) when the session has neither a signer nor a key.
    */
   get<T>(key: RouteKey, schema: DualSchema<T>, o?: GetOptions): Promise<T>;
+  /**
+   * Sends one PUT to the route `key`, once: it is never retried, whatever the transport's
+   * retries. Credentials as for {@link DataDeps.get}.
+   */
+  put<T>(key: RouteKey, schema: DualSchema<T>, o: PutOptions): Promise<T>;
   readonly session: Session | undefined;
 }
 
@@ -63,9 +74,13 @@ export function createDeps(o: {
 
   async function send(
     key: RouteKey,
-    request: GetOptions,
+    method: 'GET' | 'PUT',
+    request: GetOptions & { body?: unknown },
   ): Promise<{ data: unknown; path: string }> {
-    const route = routes[key];
+    const route: Route = routes[key];
+    if (route.method !== method) {
+      throw new Error(`route ${key} is a ${route.method}, not a ${method}`);
+    }
     const shared = route.access === 'shared';
     if (shared && session !== undefined && cannotAuthenticate(session)) {
       throw new AuthRequiredError(NO_BACKEND_CREDENTIAL, {
@@ -79,6 +94,9 @@ export function createDeps(o: {
       path,
       query: request.query,
       auth: shared ? 'backend' : 'none',
+      ...(method === 'PUT'
+        ? { body: request.body, retry: 'none' as const }
+        : {}),
       call: request.call,
     });
     return { data, path };
@@ -87,7 +105,11 @@ export function createDeps(o: {
   return {
     session,
     async get(key, schema, request = {}) {
-      const { data, path } = await send(key, request);
+      const { data, path } = await send(key, 'GET', request);
+      return parseResponse(schema, data, { strict, service: 'backend', path });
+    },
+    async put(key, schema, request) {
+      const { data, path } = await send(key, 'PUT', request);
       return parseResponse(schema, data, { strict, service: 'backend', path });
     },
   };

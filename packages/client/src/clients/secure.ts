@@ -13,6 +13,7 @@ import type {
   ListActivityRequest,
   SecureFetchUserStatsRequest,
   SecureListPositionsRequest,
+  UpdateTradingSettingsRequest,
 } from '../actions/account';
 import * as accountActions from '../actions/account';
 import type {
@@ -88,16 +89,19 @@ import type { RateLimitUpdate } from '../core/transport';
 import { clientSeams, createCore } from '../core/wiring';
 import { DataClient } from '../data/client';
 import type {
+  AccountPnl,
   Activity,
   ApiKey,
   Balances,
   MarketPnl,
+  MfaStatus,
   PortfolioValue,
   Position,
   PositionPnl,
   Profile,
   RedemptionResult,
   TradingApprovalsState,
+  TradingSettings,
   TransactionHandle,
   UserPnl,
   UserStats,
@@ -1056,6 +1060,26 @@ export interface SecureClient extends PublicClient {
   ): Promise<PositionPnl>;
 
   /**
+   * Reads the account's profit and loss as XO's portfolio page shows it: the cash, portfolio
+   * value, realized, unrealized and total profit and loss, and each open position valued at what
+   * selling it now would return after estimated fees, with the book's quote. A figure XO does not
+   * know is `null`, never 0; `totals.complete` says whether every figure is known.
+   *
+   * It is not {@link fetchUserPnl}, which reads XO's older calculation: there a position is worth
+   * its shares at the current price, and the profit or loss is that value less the entry cost.
+   * Here the totals add the profit or loss already taken (`realizedPnl`), and a position is worth
+   * what the book would pay for it now.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchAccountPnlError} `invalid_request_options` for bad options, `client_closed` after
+   *   {@link close} or {@link endAuthentication}, and the read errors.
+   * @example
+   * const pnl = await client.fetchAccountPnl();
+   * console.log(pnl.totals.totalPnl, pnl.totals.realizedPnl, pnl.totals.unrealizedPnl);
+   */
+  fetchAccountPnl(options?: RequestOptions): Promise<AccountPnl>;
+
+  /**
    * Lists the account's activity, newest first, a page at a time: its buys and sells, with each
    * one's transaction, shares, price and realised profit, and its redemptions, splits, merges
    * and transfers. `type` and `marketId` narrow it; a `type` other than `REDEEM` is kept here
@@ -1115,6 +1139,58 @@ export interface SecureClient extends PublicClient {
    * console.log(profile.username, profile.tier, profile.convictionPoints);
    */
   fetchProfile(options?: RequestOptions): Promise<Profile>;
+
+  /**
+   * Reads the account's trading settings: the most a market order may slip, in percent, for
+   * each family of markets. A family with nothing saved is `null`, and XO's default applies to
+   * it. The client's own orders do not read these settings: they are what XO's website uses.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchTradingSettingsError} `invalid_request_options` for bad options,
+   *   `client_closed` after {@link close} or {@link endAuthentication}, and the read errors.
+   * @example
+   * const settings = await client.fetchTradingSettings();
+   * console.log(settings.maxSlippagePercent.predictions ?? 'XO default');
+   */
+  fetchTradingSettings(options?: RequestOptions): Promise<TradingSettings>;
+
+  /**
+   * Replaces the account's trading settings and answers the saved ones. The settings are
+   * replaced as a whole: a family left out is cleared. Read them first with
+   * {@link fetchTradingSettings} to change one family alone.
+   *
+   * A change, so it is sent once and never retried, and takes no options. The API key needs the
+   * `account:write` scope (a key the client signs in for has it). When the outcome is unknown,
+   * the error says `mayHaveLanded: true`: read the settings to see.
+   *
+   * @param request - The max slippage per family, in percent. See
+   *   {@link UpdateTradingSettingsRequest}.
+   * @throws {UpdateTradingSettingsError} `invalid_input` for a value outside 0.1 to 100, with more
+   *   than one decimal, or an unknown family, `client_closed` after {@link close} or
+   *   {@link endAuthentication} (nothing sent, `mayHaveLanded: false`), a 403
+   *   {@link RequestRejectedError} for a key without `account:write`, and the read errors.
+   * @example
+   * const saved = await client.updateTradingSettings({
+   *   maxSlippagePercent: { predictions: 2.5, convictions: 5, pulse: 25 },
+   * });
+   * console.log(saved.maxSlippagePercent);
+   */
+  updateTradingSettings(
+    request: UpdateTradingSettingsRequest,
+  ): Promise<TradingSettings>;
+
+  /**
+   * Reads whether the account has multi-factor authentication on for its withdrawals, and how
+   * many recovery codes are left. MFA is set up and turned off on XO's website only.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchMfaStatusError} `invalid_request_options` for bad options, `client_closed` after
+   *   {@link close} or {@link endAuthentication}, and the read errors.
+   * @example
+   * const mfa = await client.fetchMfaStatus();
+   * console.log(mfa.enrolled, mfa.recoveryCodesRemaining);
+   */
+  fetchMfaStatus(options?: RequestOptions): Promise<MfaStatus>;
 
   /**
    * Lists the account's API keys, newest first, on one page: each key's id, name, prefix,
@@ -1588,9 +1664,13 @@ export const secureActions = {
   listPositions: accountActions.secureListPositions,
   fetchPortfolioValue: accountActions.fetchPortfolioValue,
   fetchUserPnl: accountActions.fetchUserPnl,
+  fetchAccountPnl: accountActions.fetchAccountPnl,
   listActivity: accountActions.listActivity,
   fetchUserStats: accountActions.secureFetchUserStats,
   fetchProfile: accountActions.fetchProfile,
+  fetchTradingSettings: accountActions.fetchTradingSettings,
+  updateTradingSettings: accountActions.updateTradingSettings,
+  fetchMfaStatus: accountActions.fetchMfaStatus,
   listApiKeys: accountActions.listApiKeys,
   fetchBalances: accountActions.fetchBalances,
   fetchTradingApprovalsState: accountActions.fetchTradingApprovalsState,

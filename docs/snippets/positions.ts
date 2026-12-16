@@ -32,6 +32,13 @@ export async function account(client: SecureClient) {
   console.log(`PnL ${pnl.pnl} (${pnl.percentPnl}%)`);
   // #endregion pnl
 
+  // #region account-pnl
+  const { totals } = await client.fetchAccountPnl();
+  console.log(
+    `Total ${totals.totalPnl}: ${totals.realizedPnl} taken, ${totals.unrealizedPnl} open`,
+  );
+  // #endregion account-pnl
+
   // #region activity
   const { items } = await client.listActivity({ pageSize: 5 }).firstPage();
 

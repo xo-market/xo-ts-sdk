@@ -73,7 +73,12 @@ import type { RateLimitUpdate } from '../core/transport';
 import type { DecimalString } from '../core/types';
 import { clientSeams, createPublicCore } from '../core/wiring';
 import { DataClient } from '../data/client';
-import type { Position, PublicProfile, UserStats } from '../models/account';
+import type {
+  Position,
+  ProfilePnl,
+  PublicProfile,
+  UserStats,
+} from '../models/account';
 import type { BrowseItem } from '../models/browse';
 import type { Category, CollateralToken, Subcategory } from '../models/catalog';
 import type { Event, Series } from '../models/event';
@@ -159,6 +164,7 @@ export const publicActions = {
   fetchPulseStats: catalog.fetchPulseStats,
   fetchPublicProfile: profiles.fetchPublicProfile,
   fetchUserStats: profiles.fetchUserStats,
+  fetchProfilePnl: account.fetchProfilePnl,
   listPositions: account.listPositions,
   fetchSmartWalletAddress: wallets.fetchSmartWalletAddress,
   fetchOrderBook: marketData.fetchOrderBook,
@@ -582,6 +588,26 @@ export interface PublicClient {
     request: UsernameRequest,
     options?: RequestOptions,
   ): Promise<UserStats>;
+
+  /**
+   * Reads the profit and loss of any user by username: the cash, portfolio value, realized,
+   * unrealized and total profit and loss, and each open position valued at what selling it now
+   * would return after estimated fees. A figure XO does not know is `null`, never 0. A private
+   * profile answers `hidden: true` and `pnl: null`. No credentials are sent.
+   *
+   * @param request - The user's `username`.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchProfilePnlError} `invalid_input` for a request without a valid `username`,
+   *   `invalid_request_options` for bad options, and a 404 {@link RequestRejectedError} when XO has
+   *   no such user.
+   * @example
+   * const { hidden, pnl } = await client.fetchProfilePnl({ username: 'xouser1330' });
+   * console.log(hidden, pnl?.totals.totalPnl, pnl?.positions.length);
+   */
+  fetchProfilePnl(
+    request: UsernameRequest,
+    options?: RequestOptions,
+  ): Promise<ProfilePnl>;
 
   /**
    * Lists the positions of a wallet, a page at a time: what it holds in each outcome of each
