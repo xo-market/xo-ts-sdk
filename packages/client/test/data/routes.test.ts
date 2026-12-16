@@ -50,7 +50,7 @@ interface Case {
   /** True for a `shared` route: the session key goes with it. */
   keyed?: boolean;
   /** The HTTP method. Defaults to GET. */
-  method?: 'DELETE';
+  method?: 'DELETE' | 'PUT';
   /** How many requests the call makes; the last one is checked. Defaults to 1. */
   requests?: number;
 }
@@ -476,6 +476,41 @@ const CASES: Case[] = [
     call: (c) => c.profiles.stats(PUBLIC_USER.username),
     path: `/api/profiles/${PUBLIC_USER.username}/stats`,
     query: {},
+  },
+  {
+    name: 'profiles.pnl',
+    call: (c) => c.profiles.pnl(PUBLIC_USER.username),
+    path: `/api/profiles/${PUBLIC_USER.username}/pnl`,
+    query: {},
+  },
+  {
+    name: 'pnl.me',
+    call: (c) => c.pnl.me(),
+    path: '/api/users/me/pnl',
+    query: {},
+    keyed: true,
+  },
+  {
+    name: 'settings.trading',
+    call: (c) => c.settings.trading(),
+    path: '/api/users/me/trading-settings',
+    query: {},
+    keyed: true,
+  },
+  {
+    name: 'settings.updateTrading',
+    call: (c) => c.settings.updateTrading({ maxSlippagePct: { pulse: 5 } }),
+    path: '/api/users/me/trading-settings',
+    query: {},
+    keyed: true,
+    method: 'PUT',
+  },
+  {
+    name: 'mfa.status',
+    call: (c) => c.mfa.status(),
+    path: '/api/mfa/status',
+    query: {},
+    keyed: true,
   },
 ];
 

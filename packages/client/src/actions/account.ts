@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { withLanded } from '../account/internal';
 import type { ActionContext } from '../clients/context';
 import {
   AuthRequiredError,
@@ -21,38 +22,50 @@ import {
 import type { MarketStatusValue } from '../data/accountParams';
 import { MAX_PAGE } from '../data/params';
 import {
+  type AccountPnl,
   type Activity,
   type ApiKey,
   type Balances,
   type MarketPnl,
+  type MfaStatus,
   type PortfolioValue,
   type Position,
   type PositionPnl,
   type Profile,
+  type ProfilePnl,
   type TradingApprovalsState,
+  type TradingSettings,
+  toAccountPnl,
   toActivity,
   toApiKey,
   toBalances,
   toMarketPnl,
+  toMfaStatus,
   toPortfolioValue,
   toPositionPnl,
   toPositions,
   toProfile,
+  toProfilePnl,
   toTradingApprovalsState,
+  toTradingSettings,
   toUserPnl,
   toUserStats,
   type UserPnl,
   type UserStats,
 } from '../models/account';
+import { placementOutcome } from '../orderbook/placement';
 import {
   fields,
   flatPages,
   noCursor,
+  openForSend,
   pageNumberOf,
   parseInput,
+  parseSendInput,
   secureOf,
   underCall,
 } from './internal';
+import { FetchPublicProfileError, type UsernameRequest } from './profiles';
 
 // The reads of an account: its positions, value, profit and loss, activity, statistics,
 // profile, API keys, balances and approvals. A signed-in client reads its own account; the
@@ -540,4 +553,188 @@ export async function fetchTradingApprovalsState(
   // sent. The market manager's approval is not one trading needs, so it is not read.
   const missing = await underCall(call, () => secure.account.setupPlan());
   return toTradingApprovalsState(missing, false);
+}
+
+// ---------------------------------------------------------------------------
+// fetchAccountPnl, fetchProfilePnl
+// ---------------------------------------------------------------------------
+
+/** The error union of {@link SecureClient.fetchAccountPnl}. */
+export type FetchAccountPnlError = AccountReadError;
+/** The guard of {@link FetchAccountPnlError}. */
+export const FetchAccountPnlError = AccountReadError;
+
+/**
+ * Reads the account's totals and its open positions, each valued at what selling it now would
+ * return.
+ *
+ * The public documentation is on the `SecureClient` member of the same name.
+ */
+export async function fetchAccountPnl(
+  ctx: ActionContext,
+  options?: RequestOptions,
+): Promise<AccountPnl> {
+  const call = parseRequestOptions(options);
+  ctx.secure?.assertOpen();
+  return toAccountPnl(await ctx.data.pnl.me(call));
+}
+
+/** The error union of {@link PublicClient.fetchProfilePnl}. */
+export type FetchProfilePnlError = FetchPublicProfileError;
+/** The guard of {@link FetchProfilePnlError}. */
+export const FetchProfilePnlError = FetchPublicProfileError;
+
+const ProfilePnlRequestSchema = z.strictObject({ username: fields.username() });
+
+/**
+ * Reads the profit and loss of any user by username. No credentials are sent.
+ *
+ * The public documentation is on the `PublicClient` member of the same name.
+ */
+export async function fetchProfilePnl(
+  ctx: ActionContext,
+  request: UsernameRequest,
+  options?: RequestOptions,
+): Promise<ProfilePnl> {
+  const input = parseInput('fetchProfilePnl', request, ProfilePnlRequestSchema);
+  const call = parseRequestOptions(options);
+  return toProfilePnl(await ctx.data.profiles.pnl(input.username, call));
+}
+
+// ---------------------------------------------------------------------------
+// fetchTradingSettings, updateTradingSettings
+// ---------------------------------------------------------------------------
+
+/** The error union of {@link SecureClient.fetchTradingSettings}. */
+export type FetchTradingSettingsError = AccountReadError;
+/** The guard of {@link FetchTradingSettingsError}. */
+export const FetchTradingSettingsError = AccountReadError;
+
+/**
+ * Reads the account's saved max slippage per market family.
+ *
+ * The public documentation is on the `SecureClient` member of the same name.
+ */
+export async function fetchTradingSettings(
+  ctx: ActionContext,
+  options?: RequestOptions,
+): Promise<TradingSettings> {
+  const call = parseRequestOptions(options);
+  ctx.secure?.assertOpen();
+  return toTradingSettings(await ctx.data.settings.trading(call));
+}
+
+/** A max slippage XO accepts: a percent from 0.1 to 100, with at most one decimal. */
+export type SlippagePercent = number | string;
+
+/** What {@link SecureClient.updateTradingSettings} takes. */
+export type UpdateTradingSettingsRequest = {
+  /**
+   * The most a market order may slip, in percent, per family of markets: from 0.1 to 100, with
+   * at most one decimal, such as `5` or `'2.5'`. The settings are replaced as a whole: a family
+   * left out is cleared, and XO's default applies to it. `{}` clears them all.
+   */
+  maxSlippagePercent: {
+    /** Pulse markets. */
+    pulse?: SlippagePercent;
+    /** Conviction markets. */
+    convictions?: SlippagePercent;
+    /** Prediction markets: the markets of the order book. */
+    predictions?: SlippagePercent;
+  };
+};
+
+const PERCENT_MESSAGE =
+  'must be a percent from 0.1 to 100 with at most one decimal, as a number or a string';
+
+const slippagePercent = () =>
+  z
+    .union([z.number(), z.string()], { error: PERCENT_MESSAGE })
+    .refine(
+      (value) => {
+        const text = typeof value === 'number' ? String(value) : value;
+        if (!/^[0-9]{1,3}(\.[0-9])?$/.test(text)) {
+          return false;
+        }
+        const percent = Number(text);
+        return percent >= 0.1 && percent <= 100;
+      },
+      { error: PERCENT_MESSAGE },
+    )
+    .transform(Number);
+
+const UpdateTradingSettingsSchema = z.strictObject({
+  maxSlippagePercent: z.strictObject(
+    {
+      pulse: slippagePercent().optional(),
+      convictions: slippagePercent().optional(),
+      predictions: slippagePercent().optional(),
+    },
+    { error: 'must be an object of pulse, convictions and predictions' },
+  ),
+});
+
+/**
+ * The error union of {@link SecureClient.updateTradingSettings}: those of a read. An error says
+ * `mayHaveLanded: true` when the settings may have been saved anyway.
+ */
+export type UpdateTradingSettingsError = AccountReadError;
+/** The guard of {@link UpdateTradingSettingsError}. */
+export const UpdateTradingSettingsError = AccountReadError;
+
+/**
+ * Replaces the account's saved max slippage per market family. Sent once, never retried.
+ *
+ * The public documentation is on the `SecureClient` member of the same name.
+ */
+export async function updateTradingSettings(
+  ctx: ActionContext,
+  request: UpdateTradingSettingsRequest,
+): Promise<TradingSettings> {
+  const input = parseSendInput(
+    'updateTradingSettings',
+    request,
+    UpdateTradingSettingsSchema,
+  );
+  openForSend(ctx, 'updateTradingSettings');
+  const { pulse, convictions, predictions } = input.maxSlippagePercent;
+  const maxSlippagePct = {
+    ...(pulse === undefined ? {} : { pulse }),
+    ...(convictions === undefined ? {} : { convictions }),
+    ...(predictions === undefined ? {} : { predictions }),
+  };
+  try {
+    return toTradingSettings(
+      await ctx.data.settings.updateTrading({ maxSlippagePct }),
+    );
+  } catch (error) {
+    // Refused (4xx) or not sent: nothing was saved. A timeout, a lost connection, a 5xx or an
+    // answer that cannot be read: it may have been saved; fetchTradingSettings tells.
+    throw error instanceof XoError
+      ? withLanded(error, placementOutcome(error) === 'mayHaveLanded')
+      : error;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// fetchMfaStatus
+// ---------------------------------------------------------------------------
+
+/** The error union of {@link SecureClient.fetchMfaStatus}. */
+export type FetchMfaStatusError = AccountReadError;
+/** The guard of {@link FetchMfaStatusError}. */
+export const FetchMfaStatusError = AccountReadError;
+
+/**
+ * Reads whether the account has multi-factor authentication on for its withdrawals.
+ *
+ * The public documentation is on the `SecureClient` member of the same name.
+ */
+export async function fetchMfaStatus(
+  ctx: ActionContext,
+  options?: RequestOptions,
+): Promise<MfaStatus> {
+  const call = parseRequestOptions(options);
+  ctx.secure?.assertOpen();
+  return toMfaStatus(await ctx.data.mfa.status(call));
 }

@@ -1,11 +1,23 @@
 import { getAddress } from 'viem';
 import { describe, expect, test } from 'vitest';
 import {
+  AccountPnlSchema,
+  MfaStatusSchema,
+  ProfilePnlSchema,
+  TradingSettingsSchema,
+} from '../../src/data/accountSchemas';
+import {
   BrowsePageSchema,
   EventsPageSchema,
 } from '../../src/data/catalogSchemas';
 import { PortfolioSummaryPageSchema } from '../../src/data/portfolioSchemas';
 import { RewardsMarketSchema } from '../../src/data/rewardsSchemas';
+import {
+  toAccountPnl,
+  toMfaStatus,
+  toProfilePnl,
+  toTradingSettings,
+} from '../../src/models/account';
 import { toBrowseItem } from '../../src/models/browse';
 import { toEvent } from '../../src/models/event';
 import { toOpenOrder, toOrderResponse } from '../../src/models/orders';
@@ -254,6 +266,68 @@ function userOrderEvent(frame: Record<string, unknown>, strict: boolean) {
   }
   return toUserOrderEvent(result.event);
 }
+
+// Routes the backend added after 0.5.0, read by 0.7.0. The PnL answer is a live mainnet answer of
+// a public profile (2026-12-16); the others are the presenters' documented examples.
+describe('the account routes added after 0.5.0', () => {
+  test('a live public profile PnL answer parses strictly and maps every position', () => {
+    const raw = ProfilePnlSchema.strict.parse({
+      hidden: false,
+      pnl: accountFixtures.accountPnlFixture(),
+    });
+    const mapped = toProfilePnl(raw);
+    expect(mapped.hidden).toBe(false);
+    expect(mapped.pnl?.positions.map((p) => p.valuation)).toEqual([
+      'executable',
+      'executable',
+      'no_executable_quote',
+      'shares_reserved',
+      'partial',
+    ]);
+  });
+
+  test('a private profile answers hidden with no PnL, and parses strictly', () => {
+    expect(
+      toProfilePnl(ProfilePnlSchema.strict.parse({ hidden: true, pnl: null })),
+    ).toEqual({ hidden: true, pnl: null });
+  });
+
+  test('strict parsing refuses a valuation or a policy it does not know; lenient keeps it', () => {
+    const raw = accountFixtures.accountPnlFixture();
+    const odd = { ...raw, policy: 'optimistic' };
+    expect(() => AccountPnlSchema.strict.parse(odd)).toThrow();
+    expect(toAccountPnl(AccountPnlSchema.lenient.parse(odd)).policy).toBe(
+      'optimistic',
+    );
+  });
+
+  test('the trading settings and MFA examples parse strictly', () => {
+    expect(
+      toTradingSettings(
+        TradingSettingsSchema.strict.parse({
+          maxSlippagePct: { pulse: 25, convictions: 5, predictions: 5 },
+        }),
+      ),
+    ).toEqual({
+      maxSlippagePercent: { pulse: '25', convictions: '5', predictions: '5' },
+    });
+    expect(
+      toTradingSettings(
+        TradingSettingsSchema.strict.parse({ maxSlippagePct: {} }),
+      ),
+    ).toEqual({
+      maxSlippagePercent: { pulse: null, convictions: null, predictions: null },
+    });
+    expect(
+      toMfaStatus(
+        MfaStatusSchema.strict.parse({
+          enrolled: false,
+          recoveryCodesRemaining: 0,
+        }),
+      ),
+    ).toEqual({ enrolled: false, recoveryCodesRemaining: 0 });
+  });
+});
 
 describe('the order book holding a market order', () => {
   test.each([true, false])(

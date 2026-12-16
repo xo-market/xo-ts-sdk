@@ -46,7 +46,9 @@ import {
   OWNER,
   PNL_MARKET_ID,
   PNL_POSITION_ID,
+  PRIVATE_USER,
   PUBLIC_USER,
+  PULSE_CONTRACT,
 } from '../helpers/mockAccountData';
 import { exceptionResponse } from '../helpers/mockBackend';
 import { activityFixture, pageMeta } from '../helpers/mockBackendData';
@@ -1340,6 +1342,128 @@ describe('profiles (public)', () => {
   });
 });
 
+describe('pnl.me, profiles.pnl, settings and mfa (the account routes added after 0.5.0)', () => {
+  test('pnl.me: GET /api/users/me/pnl with the key, no query, and the live answer parsed strictly', async () => {
+    const { client, backend } = dataRig(server, {
+      session: true,
+      strict: true,
+    });
+    const pnl = await client.pnl.me();
+    const request = last(backend);
+    expect(request.method).toBe('GET');
+    expect(request.path).toBe('/api/users/me/pnl');
+    expect(request.query).toEqual({});
+    expect(request.authorization).toBe(`Bearer ${API_KEY}`);
+    expect(pnl).toEqual(fixtures.accountPnlFixture());
+    expect(pnl.totals.totalPnl).toBe('124.509639');
+    expect(pnl.positions[4]?.contractMarketId).toBe(PULSE_CONTRACT);
+    expect(pnl.positions[4]?.quote?.partial?.pnl).toBe('5.604000');
+    expectTypeOf(pnl.totals.cash).toEqualTypeOf<DecimalString | null>();
+    expectTypeOf(pnl.totals.claimable).toEqualTypeOf<DecimalString>();
+  });
+
+  test('profiles.pnl: GET /api/profiles/:username/pnl with no credentials; a private profile is hidden', async () => {
+    const { client, backend } = dataRig(server, {
+      session: true,
+      strict: true,
+    });
+    const shown = await client.profiles.pnl(PUBLIC_USER.username);
+    expect(last(backend).path).toBe(
+      `/api/profiles/${PUBLIC_USER.username}/pnl`,
+    );
+    expect(last(backend).query).toEqual({});
+    expect(last(backend).authorization).toBeNull();
+    expect(shown).toEqual({ hidden: false, pnl: fixtures.accountPnlFixture() });
+    expect(await client.profiles.pnl(PRIVATE_USER)).toEqual({
+      hidden: true,
+      pnl: null,
+    });
+    expect(await caught(() => client.profiles.pnl('nobody_here'))).toSatisfy(
+      rejectedWith(404),
+    );
+    backend.requests.length = 0;
+    for (const bad of ['', '..', 'a\nb', 5, undefined]) {
+      await expect(client.profiles.pnl(bad as never)).rejects.toBeInstanceOf(
+        UserInputError,
+      );
+    }
+    expectNoRequest(backend);
+  });
+
+  test('settings.trading: GET /api/users/me/trading-settings with the key; a family with nothing saved is left out', async () => {
+    const { client, backend } = dataRig(server, {
+      session: true,
+      strict: true,
+    });
+    const settings = await client.settings.trading();
+    expect(last(backend).method).toBe('GET');
+    expect(last(backend).path).toBe('/api/users/me/trading-settings');
+    expect(last(backend).authorization).toBe(`Bearer ${API_KEY}`);
+    expect(settings).toEqual({ maxSlippagePct: { pulse: 25, predictions: 5 } });
+  });
+
+  test('settings.updateTrading: one PUT with the key and the body, and the saved settings back', async () => {
+    const { client, backend, account } = dataRig(server, {
+      session: true,
+      strict: true,
+    });
+    const saved = await client.settings.updateTrading({
+      maxSlippagePct: { convictions: 2.5, predictions: 10 },
+    });
+    expect(backend.requests).toHaveLength(1);
+    expect(last(backend).method).toBe('PUT');
+    expect(last(backend).path).toBe('/api/users/me/trading-settings');
+    expect(last(backend).query).toEqual({});
+    expect(last(backend).authorization).toBe(`Bearer ${API_KEY}`);
+    expect(account.tradingSettingsBodies).toEqual([
+      { maxSlippagePct: { convictions: 2.5, predictions: 10 } },
+    ]);
+    expect(saved).toEqual({
+      maxSlippagePct: { convictions: 2.5, predictions: 10 },
+    });
+  });
+
+  test('settings.updateTrading is never retried: a 503 is sent once, where the read is retried', async () => {
+    const { client, backend } = dataRig(server, {
+      session: true,
+      maxRetries: 2,
+    });
+    backend.override = (request) =>
+      exceptionResponse(request.path, 503, { message: 'Service Unavailable' });
+    expect(
+      await caught(() =>
+        client.settings.updateTrading({ maxSlippagePct: { pulse: 5 } }),
+      ),
+    ).toSatisfy(rejectedWith(503));
+    expect(backend.requests.map((r) => r.method)).toEqual(['PUT']);
+    backend.requests.length = 0;
+    await caught(() => client.settings.trading());
+    expect(backend.requests.map((r) => r.method)).toEqual([
+      'GET',
+      'GET',
+      'GET',
+    ]);
+  });
+
+  test('mfa.status: GET /api/mfa/status with the key', async () => {
+    const { client, backend, account } = dataRig(server, {
+      session: true,
+      strict: true,
+    });
+    expect(await client.mfa.status()).toEqual({
+      enrolled: true,
+      recoveryCodesRemaining: 8,
+    });
+    expect(last(backend).path).toBe('/api/mfa/status');
+    expect(last(backend).authorization).toBe(`Bearer ${API_KEY}`);
+    account.mfa = { enrolled: false, recoveryCodesRemaining: 0 };
+    expect(await client.mfa.status()).toEqual({
+      enrolled: false,
+      recoveryCodesRemaining: 0,
+    });
+  });
+});
+
 describe('credentials of the shared routes', () => {
   const SHARED_CALLS: Array<
     [string, (c: ReturnType<typeof dataRig>['client']) => unknown]
@@ -1363,6 +1487,13 @@ describe('credentials of the shared routes', () => {
     ['activity.stats', (c) => c.activity.stats()],
     ['account.me', (c) => c.account.me()],
     ['account.apiKeys', (c) => c.account.apiKeys().firstPage()],
+    ['pnl.me', (c) => c.pnl.me()],
+    ['settings.trading', (c) => c.settings.trading()],
+    [
+      'settings.updateTrading',
+      (c) => c.settings.updateTrading({ maxSlippagePct: {} }),
+    ],
+    ['mfa.status', (c) => c.mfa.status()],
   ];
 
   test.each(SHARED_CALLS)(

@@ -3,8 +3,8 @@
 // The route coverage check compares this with the backend's route index: every `public` or
 // `shared` route of the index must be here, as `covered` or as `skipped` with a reason,
 // whatever its area. The areas of the client are the markets, events, series, pulse and taxonomy
-// routes, the account routes (`/users`, `/user/pnl`, `/profiles`, `/auth`, `/user-notifications`,
-// `/user-market-assets`), the liquidity rewards, points and open-orders section
+// routes, the account routes (`/users`, `/user/pnl`, `/profiles`, `/auth`, `/mfa`,
+// `/user-notifications`, `/user-market-assets`), the liquidity rewards, points and open-orders section
 // (`/liquidity-rewards`, `/public/liquidity-rewards`, `/points`) and the public routes of other
 // areas that the market routes brought up (`/charts`, `/market-comments`,
 // `/contests/:slug/markets`). A public or shared route of any other area (the ambassador
@@ -235,6 +235,11 @@ const SKIPPED: readonly SkippedRoute[] = [
   skip('POST', '/api/auth/api-keys/nonce', SIGN_IN),
   skip('DELETE', '/api/auth/api-keys/:id', SIGN_OUT),
   skip('GET', '/api/auth/user/me', FRONTEND_ONLY),
+  // MFA: the status is covered; enrolling, disabling and the recovery codes stay with the website
+  skip('POST', '/api/mfa/disable', FRONTEND_ONLY),
+  skip('POST', '/api/mfa/enroll/confirm', FRONTEND_ONLY),
+  skip('POST', '/api/mfa/enroll/start', FRONTEND_ONLY),
+  skip('POST', '/api/mfa/recovery-codes', FRONTEND_ONLY),
   // Notifications
   skip('GET', '/api/user-notifications', NOT_YET),
   skip('POST', '/api/user-notifications/:id/read', FRONTEND_ONLY),

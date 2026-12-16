@@ -4,6 +4,7 @@ import {
   pnlSummaryQuery,
   positionIdSegment,
 } from './accountParams';
+import { type AccountPnl, AccountPnlSchema } from './accountSchemas';
 import type { DataDeps } from './internal';
 import { marketIdSegment } from './params';
 import {
@@ -16,8 +17,10 @@ import {
 } from './portfolioSchemas';
 
 /**
- * The account's profit and loss (`/user/pnl`, singular), calculated by the backend from the
- * indexer's positions and the live prices. All three routes are `shared` (`account:read`):
+ * The account's profit and loss: the older `/user/pnl` (singular), calculated by the backend
+ * from the indexer's positions and the live prices, and the newer `/users/me/pnl` (`me()`),
+ * which adds the cash, the realized PnL and the value of selling each position now. All four
+ * routes are `shared` (`account:read`):
  * they are sent with the session's backend key, and fail at once with an `AuthRequiredError`
  * when the session has neither a signer nor a key.
  */
@@ -58,6 +61,16 @@ export class PnlApi {
       params: { marketId: marketIdSegment(marketId, 'marketId') },
       call,
     });
+  }
+
+  /**
+   * The account's totals and its open positions (`GET /users/me/pnl`): cash, portfolio value,
+   * realized, unrealized and total PnL, and each open position valued at what selling it now
+   * would return after estimated fees. A figure the backend does not know is `null`, never 0.
+   * The totals are account-wide.
+   */
+  async me(call?: CallOptions): Promise<AccountPnl> {
+    return this.deps.get('pnl.me', AccountPnlSchema, { call });
   }
 
   /**

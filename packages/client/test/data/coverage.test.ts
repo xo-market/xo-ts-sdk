@@ -46,7 +46,7 @@ afterAll(() => server.close());
 // (`POST /api/convictions/:eventId/reports`) refuses API keys like seven writes of the
 // client's areas, so it is skipped as frontend-only like them. The areas of the client are
 // markets, events, series, pulse and the taxonomy, the account routes (`/users`, `/user/pnl`,
-// `/profiles`, `/auth`, `/user-notifications`, `/user-market-assets`), the liquidity rewards,
+// `/profiles`, `/auth`, `/mfa`, `/user-notifications`, `/user-market-assets`), the liquidity rewards,
 // points and open-orders section (`/liquidity-rewards`, `/public/liquidity-rewards`,
 // `/points`), and the public routes of other areas that the market routes brought up
 // (`/charts`, `/market-comments`, `/contests/:slug/markets`). The last block is the public or
@@ -181,10 +181,16 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['POST', '/api/market-comments', 'frontend'],
   ['GET', '/api/market-comments/:id', 'public'],
   ['GET', '/api/market-comments/recent/pulse', 'public'],
+  ['POST', '/api/mfa/disable', 'frontend'],
+  ['POST', '/api/mfa/enroll/confirm', 'frontend'],
+  ['POST', '/api/mfa/enroll/start', 'frontend'],
+  ['POST', '/api/mfa/recovery-codes', 'frontend'],
+  ['GET', '/api/mfa/status', 'shared'],
   ['GET', '/api/profiles/:username', 'public'],
   ['GET', '/api/profiles/:username/activities', 'public'],
   ['GET', '/api/profiles/:username/badges', 'public'],
   ['GET', '/api/profiles/:username/clob-pulse-pnl', 'public'],
+  ['GET', '/api/profiles/:username/pnl', 'public'],
   ['GET', '/api/profiles/:username/pnl-history', 'public'],
   ['GET', '/api/profiles/:username/portfolio', 'public'],
   ['GET', '/api/profiles/:username/pulse-pnl', 'public'],
@@ -248,6 +254,7 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/users/me/pinned-markets', 'shared'],
   ['DELETE', '/api/users/me/pinned-markets/:marketId', 'frontend'],
   ['POST', '/api/users/me/pinned-markets/:marketId', 'frontend'],
+  ['GET', '/api/users/me/pnl', 'shared'],
   ['GET', '/api/users/me/portfolio', 'shared'],
   ['GET', '/api/users/me/portfolio-value', 'shared'],
   ['GET', '/api/users/me/privacy', 'shared'],
@@ -268,6 +275,8 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/users/me/streak', 'shared'],
   ['GET', '/api/users/me/streak/weekly', 'shared'],
   ['GET', '/api/users/me/trading-fees/history', 'shared'],
+  ['GET', '/api/users/me/trading-settings', 'shared'],
+  ['PUT', '/api/users/me/trading-settings', 'shared'],
   ['GET', '/api/users/me/twitter-username', 'frontend'],
   ['GET', '/api/users/me/wallet/balance', 'shared'],
   ['GET', '/api/users/me/won-markets/count', 'shared'],
@@ -410,6 +419,11 @@ async function callEverything(client: DataClient): Promise<void> {
   await client.rewards.myRank();
   await client.profiles.get(PUBLIC_USER.username);
   await client.profiles.stats(PUBLIC_USER.username);
+  await client.profiles.pnl(PUBLIC_USER.username);
+  await client.pnl.me();
+  await client.settings.trading();
+  await client.settings.updateTrading({ maxSlippagePct: { pulse: 5 } });
+  await client.mfa.status();
 }
 
 describe('coverage', () => {
@@ -656,6 +670,12 @@ describe('coverage', () => {
       'GET /api/auth/api-keys',
       'GET /api/profiles/:username',
       'GET /api/profiles/:username/stats',
+      // added after 0.5.0
+      'GET /api/users/me/pnl',
+      'GET /api/profiles/:username/pnl',
+      'GET /api/users/me/trading-settings',
+      'PUT /api/users/me/trading-settings',
+      'GET /api/mfa/status',
     ]) {
       expect(covered.has(entry), entry).toBe(true);
     }
@@ -684,6 +704,15 @@ describe('coverage', () => {
     expect(reason('GET', '/api/profiles/:username/portfolio')).toBe(
       'covered by portfolio.ofWallet({ username })',
     );
+    // MFA enrolment, disabling it and its recovery codes stay with the website.
+    for (const path of [
+      '/api/mfa/enroll/start',
+      '/api/mfa/enroll/confirm',
+      '/api/mfa/disable',
+      '/api/mfa/recovery-codes',
+    ]) {
+      expect(reason('POST', path), path).toBe(FRONTEND_ONLY);
+    }
   });
 
   test('the liquidity-rewards routes: every public one and the account’s own are covered, the shared twins are skipped because the public route is used', () => {
