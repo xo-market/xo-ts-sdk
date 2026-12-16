@@ -116,6 +116,12 @@ describe('the read-only guard', () => {
       // Backend writes, and look-alikes of the sign-in routes.
       ['PATCH', `${backendUrl}/api/users/me/profile`],
       ['PUT', `${backendUrl}/api/users/me/privacy`],
+      // The trading settings and the Stories writes: a quote, its accept and share, a pack's.
+      ['PUT', `${backendUrl}/api/users/me/trading-settings`],
+      ['POST', `${backendUrl}/api/stories/quotes`],
+      ['POST', `${backendUrl}/api/stories/quotes/abc/accept`],
+      ['POST', `${backendUrl}/api/stories/quotes/abc/share`],
+      ['POST', `${backendUrl}/api/stories/packs/abc/quotes`],
       ['POST', `${backendUrl}/api/auth/api-keys/wallet`],
       ['POST', `${backendUrl}/api/auth/api-keys/nonce/extra`],
       ['DELETE', `${backendUrl}/api/auth/api-keys/abc`],

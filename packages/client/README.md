@@ -39,6 +39,7 @@ To trade, follow [Place your first order](https://docs.xo.market/typescript-sdk/
 - [Place your first order](https://docs.xo.market/typescript-sdk/quickstart)
 - [Market data](https://docs.xo.market/typescript-sdk/markets)
 - [Place orders](https://docs.xo.market/typescript-sdk/place-orders)
+- [Stories](https://docs.xo.market/typescript-sdk/stories)
 - [Errors](https://docs.xo.market/typescript-sdk/errors)
 - [API reference](https://docs.xo.market/typescript-sdk/reference/overview)
 
