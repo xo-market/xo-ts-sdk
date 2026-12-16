@@ -51,7 +51,8 @@ const MAX_TIMER_MS = 2_147_483_647;
 const CALLBACK_ERROR_INTERVAL_MS = 1_000;
 
 /** The gateway closes with this code when a user has too many connections. */
-const CLOSE_MAX_CONNECTIONS = 1008;
+const CLOSE_POLICY_VIOLATION = 1008;
+const REASON_MAX_CONNECTIONS = 'max_ws_connections_exceeded';
 /** The shortest wait after a 1008. The cap is not going to clear in less. */
 const MIN_DELAY_AFTER_1008_MS = 1_000;
 /** The code a client reports when the connection was lost without a close frame. */
@@ -446,9 +447,11 @@ export class ReconnectingWs {
    * A close reason is limited to 123 bytes of UTF-8, so a longer `reason` is cut to that, on
    * a character boundary (the same text goes to `onClose`).
    *
+   * `minDelayMs` is a floor for the wait before the next attempt (default 0, the backoff alone).
+   *
    * @throws {UserInputError} when `reason` is not a string.
    */
-  reconnect(reason = 'client_reconnect'): void {
+  reconnect(reason = 'client_reconnect', minDelayMs = 0): void {
     if (typeof reason !== 'string') {
       throw new UserInputError('reason must be a string');
     }
@@ -456,7 +459,12 @@ export class ReconnectingWs {
     if (this.state !== 'running' || socket === undefined) {
       return;
     }
-    this.abandon(socket, truncateUtf8(reason, MAX_REASON_BYTES));
+    this.abandon(
+      socket,
+      truncateUtf8(reason, MAX_REASON_BYTES),
+      undefined,
+      minDelayMs,
+    );
   }
 
   /**
@@ -547,7 +555,7 @@ export class ReconnectingWs {
           cause,
         }),
       );
-      this.scheduleReconnect(false);
+      this.scheduleReconnect(0);
       return;
     }
     this.socket = socket;
@@ -663,7 +671,11 @@ export class ReconnectingWs {
       this.settleClose?.();
       return;
     }
-    const refused = code === CLOSE_MAX_CONNECTIONS;
+    const policy = code === CLOSE_POLICY_VIOLATION;
+    // The cap closes with its own reason; a close without one is read the same way. Another
+    // reason (the gateway could not resolve the account's tier) is a server fault, not the cap.
+    const refused =
+      policy && (reason === '' || reason === REASON_MAX_CONNECTIONS);
     if (refused) {
       this.report(
         new XoError(
@@ -671,8 +683,15 @@ export class ReconnectingWs {
           { code: 'max_ws_connections_exceeded', service: 'orderbook' },
         ),
       );
+    } else if (policy) {
+      this.report(
+        new XoError(
+          `The orderbook closed the WebSocket with code 1008 (${truncateUtf8(reason, MAX_REASON_BYTES)}). The client retries with a growing delay`,
+          { code: 'ws_server_error', service: 'orderbook' },
+        ),
+      );
     }
-    this.scheduleReconnect(refused);
+    this.scheduleReconnect(refused ? MIN_DELAY_AFTER_1008_MS : 0);
   }
 
   /**
@@ -730,7 +749,12 @@ export class ReconnectingWs {
    * wait for it (bounded) and so that the late event is recognised and not reported again.
    * Whatever else it raises meanwhile is ignored, because it is no longer `this.socket`.
    */
-  private abandon(socket: WebSocket, reason: string, error?: XoError): void {
+  private abandon(
+    socket: WebSocket,
+    reason: string,
+    error?: XoError,
+    minDelayMs = 0,
+  ): void {
     this.socket = undefined;
     this.clearSocketTimers();
     if (this.opened.has(socket)) {
@@ -749,7 +773,7 @@ export class ReconnectingWs {
     if (error !== undefined) {
       this.report(error);
     }
-    this.scheduleReconnect(false);
+    this.scheduleReconnect(minDelayMs);
   }
 
   /**
@@ -768,7 +792,7 @@ export class ReconnectingWs {
   }
 
   /** Waits a jittered, growing delay, then connects again. */
-  private scheduleReconnect(refused: boolean): void {
+  private scheduleReconnect(minDelayMs: number): void {
     if (this.state !== 'running') {
       return; // a callback closed us
     }
@@ -778,9 +802,7 @@ export class ReconnectingWs {
       this.backoff.capMs,
       this.random,
     );
-    if (refused) {
-      delay = Math.max(MIN_DELAY_AFTER_1008_MS, delay);
-    }
+    delay = Math.max(minDelayMs, delay);
     this.attempt += 1;
     this.reconnectTimer = setTimeout(() => this.connect(), delay);
   }

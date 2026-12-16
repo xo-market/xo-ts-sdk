@@ -26,6 +26,7 @@ import {
 import { Clock } from '../../src/core/clock';
 import { type EnvironmentConfig, resolveEnvironment } from '../../src/core/env';
 import {
+  RateLimitError,
   type RequestRejectedError,
   UnexpectedResponseError,
   UserInputError,
@@ -728,6 +729,21 @@ describe('OrderbookAuth: errors', () => {
     const error = await caught(() => auth.login());
     expect(error).toSatisfy(rejectedWith(401));
     expect(orderbook.calls).toEqual([DERIVE, CREATE]);
+  });
+
+  test('the smart-wallet cooldown answer (429, retry_after_ms, no Retry-After header) is a RateLimitError carrying that delay', async () => {
+    const { auth, orderbook } = await rig({ type: 'smart_wallet' });
+    orderbook.override = (route) =>
+      route === 'derive'
+        ? HttpResponse.json(
+            { error: 'rate limit exceeded', retry_after_ms: 59999 },
+            { status: 429 },
+          )
+        : undefined;
+    const error = await caught(() => auth.login());
+    expect(error).toBeInstanceOf(RateLimitError);
+    expect((error as RateLimitError).retryAfter).toBe(59999);
+    expect(orderbook.calls).toEqual([DERIVE]);
   });
 
   test('a 400 on create (the key limit) is a 400 RequestRejectedError with the gateway message, and is not retried', async () => {

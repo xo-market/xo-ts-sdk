@@ -182,11 +182,11 @@ for `market`, `listOpenOrders` for `user` and `listPositions` for `portfolio`.
 | `ws_auth_failed` | `XoError` | Retried. Check the network if it lasts. |
 | `ws_auth_unrecoverable` | `XoError` | Closed. Fix the credentials, then subscribe again. |
 | `ws_subscribe_refused` | `XoError` | Read the topic again on `'reconnected'`. |
-| `ws_server_error` | `XoError` | Read the topic again on `'reconnected'`. |
+| `ws_server_error` | `XoError` | Read the topic again on `'reconnected'`. Also a 1008 close for any reason other than the connection cap, and a `subscription rate limit exceeded` answer (the client waits at least 1 s). |
 | `ws_events_dropped` | `XoError` | Read the topic in `error.topic` again. |
 | `ws_stale` | `TransportError` | Read the topic again on `'reconnected'`. |
 | `ws_connect_timeout` | `TimeoutError` | Retried. Check the network if it lasts. |
-| `max_ws_connections_exceeded` | `XoError` | Close subscriptions you don't need. |
+| `max_ws_connections_exceeded` | `XoError` | Close subscriptions you don't need. The client retries after at least 1 s. |
 | `ws_callback_failed` | `XoError` | Report it. |
 | `ws_subscribe_failed` | `XoError` | Report it if it repeats. |
 | `ws_subscribe_unrecoverable` | `XoError` | Closed. Fix the cause, then subscribe again. |
