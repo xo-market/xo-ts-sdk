@@ -7,16 +7,19 @@ import {
   RateLimitError,
   RequestAbortedError,
   RequestRejectedError,
+  type SigningError,
   TimeoutError,
   TransportError,
   UnexpectedResponseError,
   UserInputError,
+  XoError,
 } from '../core/errors';
 import { type Paginated, toPaginated } from '../core/paginated';
 import {
   parseRequestOptions,
   type RequestOptions,
 } from '../core/requestOptions';
+import type { DecimalString } from '../core/types';
 import { singlePage } from '../data/pages';
 import type {
   SharedStory,
@@ -47,9 +50,17 @@ import {
   toStorySearchResults,
   toStoryWin,
 } from '../stories/map';
+import { placeStoryFlow, shareUrl } from '../stories/place';
 import { MAX_WINS_PAGE } from '../stories/reads';
 import { AccountReadError } from './account';
-import { fields, noCursor, pageNumberOf, parseInput } from './internal';
+import {
+  fields,
+  noCursor,
+  openForSend,
+  pageNumberOf,
+  parseInput,
+  parseSendInput,
+} from './internal';
 
 export type {
   SharedStory,
@@ -592,4 +603,127 @@ export async function fetchStoryQuote(
   return toStoryQuote(
     await ctx.data.stories.quote(input.quoteId.toLowerCase(), call),
   );
+}
+
+// ---------------------------------------------------------------------------
+// placeStory, shareStory (signed-in)
+// ---------------------------------------------------------------------------
+
+/**
+ * What {@link SecureClient.placeStory} takes: a stake, and either the legs or a featured pack.
+ */
+export type PlaceStoryRequest = {
+  /** The stake in USD, in whole cents, such as `'5'` or `2.5`. */
+  stake: string | number;
+} & (
+  | {
+      /** The picks, from {@link PublicClient.fetchStoryFixtureMarkets}. */
+      legs: StoryLeg[];
+    }
+  | {
+      /** The id of a featured pack, from {@link PublicClient.listStoryPacks}. */
+      packId: string;
+    }
+);
+
+/**
+ * What {@link SecureClient.placeStory} ends with: the placed story, or a refusal because the
+ * price moved (`'requote'`), with the new price and when it ends. Nothing was placed then, and
+ * nothing was signed again: to take the new price, place the story again.
+ */
+export type PlaceStoryResult =
+  | { placed: true; story: Story }
+  | {
+      placed: false;
+      reason: 'requote';
+      /** The new price of a share, from 0 to 1. */
+      price: DecimalString;
+      /** When the new price ends (ISO 8601). */
+      expiresAt: string;
+      quoteId: string;
+    };
+
+/**
+ * The error union of {@link SecureClient.placeStory}: those of a read, the signer's
+ * (`SigningError`), and a plain {@link XoError} for `story_quote_expired`, `story_not_placed`,
+ * `story_pending`, `nonce_unavailable`, `story_token_unavailable` and `client_closed`. An error
+ * says `mayHaveLanded: true` when the story may have been placed; it carries `quoteId` once a
+ * quote was made.
+ */
+export type PlaceStoryError = AccountReadError | SigningError | XoError;
+/** The guard of {@link PlaceStoryError}. */
+export const PlaceStoryError = makeErrorGuard(XoError);
+
+const PlaceSchema = z
+  .strictObject({
+    stake: fields.amount().refine((value) => stakeText(value) !== undefined, {
+      error: 'must be an amount above 0 in whole cents, such as 5 or 2.50',
+    }),
+    legs: z
+      .array(LegSchema, { error: 'must be a list of legs' })
+      .min(1, { error: 'must hold at least one leg' })
+      .optional(),
+    packId: fields.uuid().optional(),
+  })
+  .refine(
+    (value) => (value.legs === undefined) !== (value.packId === undefined),
+    { error: 'pass either legs or packId, not both' },
+  );
+
+/**
+ * Places a story: quotes, signs the quote's order as the trader, and accepts it once.
+ *
+ * The public documentation is on the `SecureClient` member of the same name.
+ */
+export async function placeStory(
+  ctx: ActionContext,
+  request: PlaceStoryRequest,
+): Promise<PlaceStoryResult> {
+  const input = parseSendInput('placeStory', request, PlaceSchema);
+  const secure = openForSend(ctx, 'placeStory');
+  const stake = stakeText(input.stake) as string;
+  return placeStoryFlow(
+    ctx,
+    secure,
+    input.packId === undefined
+      ? { stake, legs: input.legs ?? [] }
+      : { stake, packId: input.packId },
+  );
+}
+
+/** What {@link SecureClient.shareStory} takes. */
+export type ShareStoryRequest = {
+  /** The quote id of a placed story of the account. */
+  quoteId: string;
+};
+
+/** What {@link SecureClient.shareStory} answers. */
+export type ShareStoryResult = {
+  /** The share id: 10 letters and digits, the same on every call. */
+  shareId: string;
+  /**
+   * The story's page on the XO website, from the environment's web address (`siweUri`), or
+   * `null` when it has none that makes a link.
+   */
+  url: string | null;
+};
+
+/** The error union of {@link SecureClient.shareStory}. */
+export type ShareStoryError = AccountReadError;
+/** The guard of {@link ShareStoryError}. */
+export const ShareStoryError = AccountReadError;
+
+/**
+ * Gets or makes the share link of one of the account's placed stories.
+ *
+ * The public documentation is on the `SecureClient` member of the same name.
+ */
+export async function shareStory(
+  ctx: ActionContext,
+  request: ShareStoryRequest,
+): Promise<ShareStoryResult> {
+  const input = parseSendInput('shareStory', request, QuoteSchema);
+  openForSend(ctx, 'shareStory');
+  const { shareId } = await ctx.data.stories.share(input.quoteId.toLowerCase());
+  return { shareId, url: shareUrl(ctx.env.siweUri, shareId) };
 }

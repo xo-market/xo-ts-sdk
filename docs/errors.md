@@ -34,6 +34,8 @@ Reconcile it before you send anything again:
 - Transaction: look up `error.transactionHash`, or your signer's transaction with `error.nonce`.
 - Withdrawal: look up `error.transactionHash` as for a transaction, then read
   `fetchBridgeTransfer({ transferId: error.transactionHash })`.
+- Story: read `fetchStoryQuote({ quoteId: error.quoteId })`. Its `story` is filled in once the
+  story is placed.
 
 ## Requests and input
 
@@ -169,6 +171,63 @@ false`, unless the send itself failed. `insufficient_balance` is under On chain.
 | `mfa_required` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
 | `mfa_invalid` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
 
+## Stories
+
+`placeStory` sends its accept once. A price that moved is not an error: the result is
+`{ placed: false, reason: 'requote' }` with the new price. Every error of `placeStory` carries
+`mayHaveLanded`, and `quoteId` once a quote was made. XO's Stories codes come in upper case, as
+XO sends them, as the `code` of a `RequestRejectedError`.
+
+| Code | Class | What to do |
+| --- | --- | --- |
+| `story_wallet_mismatch` | `UserInputError` | The trading wallet is not the account's. Sign in with the wallet XO holds for the account. Nothing was quoted. |
+| `story_quote_expired` | `XoError` | The quote ended before the accept. Nothing was sent. Place the story again. |
+| `story_token_unavailable` | `XoError` | Reading the story's token id on chain failed. Nothing was sent. Try again. |
+| `story_not_placed` | `XoError` | XO did not place the story. Nothing was bought. Place it again if you still want it. |
+| `story_pending` | `XoError` | `mayHaveLanded: true`. The story may be placed. Read `fetchStoryQuote({ quoteId })` before anything else. |
+| `REQUOTE` | `RequestRejectedError` | Comes as `{ placed: false, reason: 'requote' }`, or as this error if the new price could not be read. Nothing was placed. |
+| `INVALID_REQUEST` | `RequestRejectedError` | Fix the request the message names. |
+| `NOT_FOUND` | `RequestRejectedError` | No such fixture, pack, quote or story for this account. |
+| `FORBIDDEN` | `RequestRejectedError` | The quote belongs to another wallet. |
+| `HALTED` | `RequestRejectedError` | Stories are paused. Try later. |
+| `OUTSIDE_LIMITS` | `RequestRejectedError` | Stake, legs or odds are outside the limits. See `fetchStoryLimits`. |
+| `DUPLICATE_CONDITION` | `RequestRejectedError` | Remove the leg that is picked twice. |
+| `INCOMPATIBLE` | `RequestRejectedError` | Two legs cannot both win. Remove one. |
+| `IMPLIED` | `RequestRejectedError` | One leg implies another. Remove one. |
+| `SAME_GAME_UNSUPPORTED` | `RequestRejectedError` | This sport takes one leg per match. |
+| `SAME_GAME_UNPRICEABLE` | `RequestRejectedError` | These legs of one match cannot be priced together. Remove one. |
+| `MATCH_CLOSED` | `RequestRejectedError` | A match closed to picks. Remove its legs. |
+| `SELECTION_UNAVAILABLE` | `RequestRejectedError` | A pick is not offered now. Remove it. |
+| `UNKNOWN_LEG` | `RequestRejectedError` | A leg's key is not in the match's markets. Read them again. |
+| `LEG_NOT_SETTLEABLE` | `RequestRejectedError` | A pick cannot be graded. Remove it. |
+| `QUOTE_UNAVAILABLE` | `RequestRejectedError` | No price right now. Try again. |
+| `NONCE_UNKNOWN` | `RequestRejectedError` | Place the story again for a new quote. |
+| `QUOTE_ID_MISMATCH` | `RequestRejectedError` | Place the story again for a new quote. |
+| `QUOTE_CONSUMED` | `RequestRejectedError` | The quote was used or cancelled. Place the story again. |
+| `ORDER_INVALID` | `RequestRejectedError` | XO refused the signed order. Nothing was placed. Report it if it repeats. |
+| `ORDER_EXPIRES_TOO_SOON` | `RequestRejectedError` | The order expires too soon. Check your clock, then place the story again. |
+| `MARKET_NONCE_MOVED` | `RequestRejectedError` | The account made a market meanwhile. Place the story again. |
+| `EXPOSURE_LIMIT` | `RequestRejectedError` | Stories are at capacity today. Try tomorrow. |
+| `BALANCE_INSUFFICIENT` | `RequestRejectedError` | Not enough USDC, or no approval for the exchange. See `fetchBalances`. |
+| `ACCEPT_IN_PROGRESS` | `RequestRejectedError` | An earlier story is still being placed. Wait, then try again. |
+| `ACCEPT_FAILED` | `RequestRejectedError` | XO could not place the story. Place it again. |
+| `ACCEPT_PENDING` | `RequestRejectedError` | Still being placed: comes as `story_pending` unless the quote says otherwise. |
+| `INVALID_STATE` | `RequestRejectedError` | The story was never placed, so it has no share link. |
+| `FEED_UNAVAILABLE` | `RequestRejectedError` | Prices are down. Try again shortly. |
+| `SERVICE_UNAVAILABLE` | `RequestRejectedError` | Try again shortly. |
+| `XO_BUDGET_EXHAUSTED` | `RequestRejectedError` | XO cannot take more stories now. Try later. |
+| `PACK_UNAVAILABLE` | `RequestRejectedError` | The pack is not on sale. |
+| `PACK_SOLD_OUT` | `RequestRejectedError` | The pack sold out. |
+| `PACK_ALREADY_PURCHASED` | `RequestRejectedError` | The account already has this pack. |
+| `PACK_PURCHASE_PENDING` | `RequestRejectedError` | The account's purchase of this pack is still being placed. |
+| `PACK_BOOST_UNAVAILABLE` | `RequestRejectedError` | No boosted price for this account. |
+| `WALLET_REQUIRED` | `RequestRejectedError` | The account has no wallet. Sign in with one. |
+| `INVALID_PAGE` | `RequestRejectedError` | Ask for page 50 or below. |
+| `RFQ_SERVICE_ERROR` | `RequestRejectedError` | Stories failed (502). Reads are retried. An accept reads the quote. |
+| `RFQ_SERVICE_UNAVAILABLE` | `RequestRejectedError` | Stories did not answer (503). Reads are retried. An accept reads the quote. |
+| `RFQ_SERVICE_TIMEOUT` | `RequestRejectedError` | Stories answered too late (504). An accept reads the quote: it may be placed. |
+| `INTERNAL_ERROR` | `RequestRejectedError` | Report it if it repeats. |
+
 ## Real-time data
 
 These come as `'error'` events of a subscription. To read a topic again, use `fetchOrderBooks`
@@ -201,7 +260,7 @@ for `market`, `listOpenOrders` for `user` and `listPositions` for `portfolio`.
 | `INVALID_FILTER` | `XoError` | A bug. Report it. |
 | `INVALID_EVENT_ID` | `XoError` | A bug. Report it. |
 | `TAKE_LIMIT` | `XoError` | A bug. Report it. |
-| `RATE_LIMITED` | `XoError` | Subscribe to fewer topics. |
+| `RATE_LIMITED` | `XoError`, `RateLimitError` | Subscribe to fewer topics. From Stories, a `RateLimitError`: wait `retryAfter` ms. |
 | `API_KEY_INVALID` | `XoError` | Revoked or expired. Leave out `credentials`. |
 
 ## Next steps

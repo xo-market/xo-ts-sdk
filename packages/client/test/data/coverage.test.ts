@@ -34,6 +34,7 @@ import { CRICKET_EVENT_ID } from '../helpers/mockSearchData';
 import {
   PREVIEW_LEGS,
   STORY_FIXTURE_ID,
+  STORY_PACK_ID,
   STORY_QUOTE_ID,
   STORY_SHARE_ID,
 } from '../helpers/storiesFixtures';
@@ -459,6 +460,17 @@ async function callEverything(client: DataClient): Promise<void> {
   await client.stories.mine({}, 1).firstPage();
   await client.stories.boosts();
   await client.stories.quote(STORY_QUOTE_ID);
+  await client.stories.createQuote({ stake: '5', legs: PREVIEW_LEGS });
+  await client.stories.createPackQuote(STORY_PACK_ID, '5');
+  await client.stories.accept(
+    STORY_QUOTE_ID,
+    {},
+    {
+      timeoutMs: 40_000,
+      onErrorBody: () => {},
+    },
+  );
+  await client.stories.share(STORY_QUOTE_ID);
 }
 
 describe('coverage', () => {
@@ -647,7 +659,7 @@ describe('coverage', () => {
     ).toBe(true);
   });
 
-  test('the Stories reads are covered; its four writes are skipped, not part of the SDK yet', () => {
+  test('the Stories reads and writes are all covered: placing and sharing a story', () => {
     const covered = coverage.covered
       .filter((r) => r.path.startsWith('/api/stories/'))
       .map((r) => key(r.method, r.path))
@@ -664,21 +676,14 @@ describe('coverage', () => {
       'GET /api/stories/search',
       'GET /api/stories/shared/:shareId',
       'GET /api/stories/wins',
-    ]);
-    const skipped = coverage.skipped.filter((r) =>
-      r.path.startsWith('/api/stories/'),
-    );
-    expect(skipped.map((r) => key(r.method, r.path)).sort()).toEqual([
       'POST /api/stories/packs/:id/quotes',
       'POST /api/stories/quotes',
       'POST /api/stories/quotes/:id/accept',
       'POST /api/stories/quotes/:id/share',
     ]);
-    for (const entry of skipped) {
-      expect(entry.reason, key(entry.method, entry.path)).toBe(
-        'not part of the SDK yet',
-      );
-    }
+    expect(
+      coverage.skipped.filter((r) => r.path.startsWith('/api/stories/')),
+    ).toEqual([]);
   });
 
   test('the email waitlist signup is skipped, with a plain reason', () => {

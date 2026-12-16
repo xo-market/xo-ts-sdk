@@ -44,6 +44,10 @@ import * as rewards from '../actions/rewards';
 import type {
   FetchStoryQuoteRequest,
   ListMyStoriesRequest,
+  PlaceStoryRequest,
+  PlaceStoryResult,
+  ShareStoryRequest,
+  ShareStoryResult,
 } from '../actions/stories';
 import * as stories from '../actions/stories';
 import type {
@@ -1693,6 +1697,57 @@ export interface SecureClient extends PublicClient {
     request: FetchStoryQuoteRequest,
     options?: RequestOptions,
   ): Promise<StoryQuote>;
+
+  /**
+   * Places a story in one call: asks for a quote of the legs (or of a featured pack) and the
+   * stake, signs the buy order the quote describes as the trading wallet, and accepts the quote
+   * with it, once. Needs an API key with `account:write`, which a key the SDK signs in for has.
+   *
+   * The trading wallet must be the account's wallet, the one XO holds for it: otherwise
+   * `story_wallet_mismatch`, and nothing is quoted. If the quote ends before the accept,
+   * `story_quote_expired`, and nothing is sent. When the price moved past XO's tolerance, the
+   * result is `{ placed: false, reason: 'requote' }` with the new price: nothing was placed or
+   * signed again, and you decide whether to place the story again.
+   *
+   * The accept is never sent twice. When it times out, its connection drops, or XO answers that
+   * it is still placing the story, the quote is read for up to 60 s until the story is placed
+   * (it is returned) or not (`story_not_placed`). If that is still unknown, the error is
+   * `story_pending` with `mayHaveLanded: true` and the `quoteId`: read the quote with
+   * {@link fetchStoryQuote} before you place anything again.
+   *
+   * @param request - The stake, and the legs or the pack. See {@link PlaceStoryRequest}.
+   * @throws {PlaceStoryError} `invalid_input` for a request that is not valid,
+   *   `client_closed` after {@link close} or {@link endAuthentication}, `story_wallet_mismatch`,
+   *   `story_quote_expired`, `story_not_placed` and `story_pending`, `nonce_unavailable` and
+   *   `story_token_unavailable` for a chain read that failed, the signer's `SigningError`, a
+   *   `RequestRejectedError` with XO's Stories code (such as `BALANCE_INSUFFICIENT`,
+   *   `MATCH_CLOSED` or `ORDER_INVALID`), and the request errors. Every error carries
+   *   `mayHaveLanded`, and `quoteId` once a quote was made.
+   * @example
+   * const result = await client.placeStory({ stake: 5, legs });
+   * if (result.placed) {
+   *   console.log(result.story.status, result.story.odds);
+   * } else {
+   *   console.log(`The price moved to ${result.price}`);
+   * }
+   */
+  placeStory(request: PlaceStoryRequest): Promise<PlaceStoryResult>;
+
+  /**
+   * Gets the share link of one of the account's placed stories, made on the first call and the
+   * same on later ones. Anyone can read the story with {@link fetchSharedStory}. Sent once.
+   * Needs an API key with `account:write`.
+   *
+   * @param request - The `quoteId` of the story. See {@link ShareStoryRequest}.
+   * @throws {ShareStoryError} `invalid_input` for a request that is not valid,
+   *   `client_closed` after {@link close} or {@link endAuthentication}, a 404
+   *   `RequestRejectedError` `NOT_FOUND` for a story that is not the account's, a 409
+   *   `INVALID_STATE` for a story that was never placed, and the request errors.
+   * @example
+   * const { shareId, url } = await client.shareStory({ quoteId });
+   * console.log(url ?? shareId);
+   */
+  shareStory(request: ShareStoryRequest): Promise<ShareStoryResult>;
 }
 
 /**
@@ -1757,6 +1812,8 @@ export const secureActions = {
   listMyStories: stories.listMyStories,
   fetchStoryBoosts: stories.fetchStoryBoosts,
   fetchStoryQuote: stories.fetchStoryQuote,
+  placeStory: stories.placeStory,
+  shareStory: stories.shareStory,
 } as const;
 
 /** Every action of a secure client. */

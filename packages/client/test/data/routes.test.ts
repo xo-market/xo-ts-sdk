@@ -33,6 +33,7 @@ import { CRICKET_EVENT_ID } from '../helpers/mockSearchData';
 import {
   PREVIEW_LEGS,
   STORY_FIXTURE_ID,
+  STORY_PACK_ID,
   STORY_QUOTE_ID,
   STORY_SHARE_ID,
 } from '../helpers/storiesFixtures';
@@ -57,7 +58,7 @@ interface Case {
   /** True for a `shared` route: the session key goes with it. */
   keyed?: boolean;
   /** The HTTP method. Defaults to GET. */
-  method?: 'DELETE' | 'PUT';
+  method?: 'DELETE' | 'PUT' | 'POST';
   /** How many requests the call makes; the last one is checked. Defaults to 1. */
   requests?: number;
 }
@@ -612,6 +613,46 @@ const CASES: Case[] = [
     path: `/api/stories/quotes/${STORY_QUOTE_ID}`,
     query: {},
     keyed: true,
+  },
+  {
+    name: 'stories.createQuote',
+    call: (c) => c.stories.createQuote({ stake: '5', legs: PREVIEW_LEGS }),
+    path: '/api/stories/quotes',
+    query: {},
+    keyed: true,
+    method: 'POST',
+  },
+  {
+    name: 'stories.createPackQuote',
+    call: (c) => c.stories.createPackQuote(STORY_PACK_ID, '5'),
+    path: `/api/stories/packs/${STORY_PACK_ID}/quotes`,
+    query: {},
+    keyed: true,
+    method: 'POST',
+  },
+  {
+    name: 'stories.accept',
+    call: (c) =>
+      c.stories.accept(
+        STORY_QUOTE_ID,
+        {},
+        {
+          timeoutMs: 40_000,
+          onErrorBody: () => {},
+        },
+      ),
+    path: `/api/stories/quotes/${STORY_QUOTE_ID}/accept`,
+    query: {},
+    keyed: true,
+    method: 'POST',
+  },
+  {
+    name: 'stories.share',
+    call: (c) => c.stories.share(STORY_QUOTE_ID),
+    path: `/api/stories/quotes/${STORY_QUOTE_ID}/share`,
+    query: {},
+    keyed: true,
+    method: 'POST',
   },
 ];
 

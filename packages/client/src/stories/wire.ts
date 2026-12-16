@@ -954,3 +954,113 @@ export const StoryQuoteSchema = defineSchema<StoryQuoteWire>((obj, enumOf) =>
     }).optional(),
   }),
 );
+
+// ---------------------------------------------------------------------------
+// A new quote (`POST /stories/quotes`, `POST /stories/packs/:id/quotes`)
+// ---------------------------------------------------------------------------
+
+/** A quote id: `0x` and 64 hex digits, lower case as the service writes it. */
+const quoteIdText = z.string().regex(/^0x[0-9a-f]{64}$/);
+/** A USDC amount in base units: digits only. */
+const baseUnits = z.string().regex(/^[0-9]{1,30}$/);
+
+/**
+ * `POST /stories/quotes` and `POST /stories/packs/:id/quotes`: an offer open until `expiresAt`
+ * (about 10 s), and the amounts of the buy order that takes it, in USDC base units.
+ */
+export interface StoryQuoteCreatedWire {
+  quoteId: string;
+  packId?: string;
+  quoteNonce: string;
+  wallet: string;
+  stake: DecimalString;
+  stakeBaseUnits: string;
+  debit: DecimalString;
+  debitBaseUnits: string;
+  payout: DecimalString;
+  payoutBaseUnits: string;
+  shares: DecimalString;
+  sharesBaseUnits: string;
+  price: DecimalString;
+  priceTicks: number;
+  oddsShown: DecimalString;
+  baseOdds: DecimalString;
+  offeredOdds: DecimalString;
+  capped: boolean;
+  boost: DecimalString;
+  referenceOdds: DecimalString;
+  userFeeRateBps: number;
+  pricedAt: string;
+  expiresAt: string;
+  legs: {
+    fixtureId: string;
+    conditionKey: string;
+    price: DecimalString;
+    sourceTimestamp: string | null;
+  }[];
+}
+
+export const StoryQuoteCreatedSchema = defineSchema<StoryQuoteCreatedWire>(
+  (obj) =>
+    obj({
+      quoteId: quoteIdText,
+      packId: text.optional(),
+      quoteNonce: text,
+      wallet: text,
+      stake: decimalString,
+      stakeBaseUnits: baseUnits,
+      debit: decimalString,
+      debitBaseUnits: baseUnits,
+      payout: decimalString,
+      payoutBaseUnits: baseUnits,
+      shares: decimalString,
+      sharesBaseUnits: baseUnits,
+      price: decimalString,
+      priceTicks: z.number(),
+      oddsShown: decimalString,
+      baseOdds: decimalString,
+      offeredOdds: decimalString,
+      capped: z.boolean(),
+      boost: decimalString,
+      referenceOdds: decimalString,
+      userFeeRateBps: z.number(),
+      pricedAt: timestamp,
+      expiresAt: timestamp,
+      legs: z.array(
+        obj({
+          fixtureId: text,
+          conditionKey: text,
+          price: decimalString,
+          sourceTimestamp: timestamp.nullable(),
+        }),
+      ),
+    }),
+);
+
+/**
+ * What a 409 `REQUOTE` of the accept carries in its envelope: the same quote, re-priced. Read
+ * loosely: only the three fields the SDK returns are needed.
+ */
+export const RequoteBodySchema = z.object({
+  error: z.object({
+    code: z.literal('REQUOTE'),
+    quote: z.object({
+      quoteId: quoteIdText,
+      price: decimalString,
+      expiresAt: timestamp,
+    }),
+  }),
+});
+
+// ---------------------------------------------------------------------------
+// Sharing (`POST /stories/quotes/:id/share`)
+// ---------------------------------------------------------------------------
+
+/** `POST /stories/quotes/:id/share`: the story's share id, the same on every call. */
+export interface StoryShareWire {
+  shareId: string;
+}
+
+export const StoryShareSchema = defineSchema<StoryShareWire>((obj) =>
+  obj({ shareId: z.string().regex(/^[0-9A-Za-z]{10}$/) }),
+);

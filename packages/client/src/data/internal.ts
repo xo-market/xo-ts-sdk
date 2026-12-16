@@ -28,6 +28,19 @@ export interface PutOptions extends RouteOptions {
   body: unknown;
 }
 
+/** What a POST to one route needs: the route's values, the JSON body and its timeout. */
+export interface PostOptions extends PutOptions {
+  /**
+   * `'none'`: sent once. Every caller says it, so a write is never retried by accident; a
+   * request that was sent and failed may have been carried out.
+   */
+  retry: 'none';
+  /** The request's timeout in milliseconds. Left out: the transport's default. */
+  timeoutMs?: number;
+  /** Reads the body of an error answer that the error does not keep. See the transport. */
+  onErrorBody?: (status: number, body: unknown) => void;
+}
+
 /** What the namespaces get from the client. */
 export interface DataDeps {
   /**
@@ -42,6 +55,14 @@ export interface DataDeps {
    * retries. Credentials as for {@link DataDeps.get}.
    */
   put<T>(key: RouteKey, schema: DualSchema<T>, o: PutOptions): Promise<T>;
+  /**
+   * Sends one POST to the route `key`, once (`retry: 'none'`, which the caller passes): it is
+   * never retried, whatever the transport's retries. Credentials as for {@link DataDeps.get}.
+   * Resolves with the answer checked against `schema`.
+   */
+  post<T>(key: RouteKey, schema: DualSchema<T>, o: PostOptions): Promise<T>;
+  /** {@link DataDeps.post}, resolving with the answer unchecked, for an answer the caller ignores. */
+  postUnchecked(key: RouteKey, o: PostOptions): Promise<unknown>;
   readonly session: Session | undefined;
 }
 
@@ -74,8 +95,8 @@ export function createDeps(o: {
 
   async function send(
     key: RouteKey,
-    method: 'GET' | 'PUT',
-    request: GetOptions & { body?: unknown },
+    method: 'GET' | 'PUT' | 'POST',
+    request: GetOptions & Partial<PostOptions>,
   ): Promise<{ data: unknown; path: string }> {
     const route: Route = routes[key];
     if (route.method !== method) {
@@ -94,9 +115,15 @@ export function createDeps(o: {
       path,
       query: request.query,
       auth: shared ? 'backend' : 'none',
-      ...(method === 'PUT'
-        ? { body: request.body, retry: 'none' as const }
-        : {}),
+      ...(method === 'GET'
+        ? {}
+        : { body: request.body, retry: request.retry ?? ('none' as const) }),
+      ...(request.timeoutMs === undefined
+        ? {}
+        : { timeoutMs: request.timeoutMs }),
+      ...(request.onErrorBody === undefined
+        ? {}
+        : { onErrorBody: request.onErrorBody }),
       call: request.call,
     });
     return { data, path };
@@ -111,6 +138,14 @@ export function createDeps(o: {
     async put(key, schema, request) {
       const { data, path } = await send(key, 'PUT', request);
       return parseResponse(schema, data, { strict, service: 'backend', path });
+    },
+    async post(key, schema, request) {
+      const { data, path } = await send(key, 'POST', request);
+      return parseResponse(schema, data, { strict, service: 'backend', path });
+    },
+    async postUnchecked(key, request) {
+      const { data } = await send(key, 'POST', request);
+      return data;
     },
   };
 }

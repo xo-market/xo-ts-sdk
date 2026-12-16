@@ -232,6 +232,8 @@ describe('fetchStoryFixtureMarkets', () => {
     );
     expect(error).toBeInstanceOf(RequestRejectedError);
     expect((error as RequestRejectedError).status).toBe(404);
+    // The service's own code, as sent.
+    expect((error as RequestRejectedError).code).toBe('NOT_FOUND');
   });
 
   test('a fixture id the service would refuse is refused before any request', async () => {
@@ -514,6 +516,8 @@ describe('fetchSharedStory', () => {
       fetchSharedStory(r.ctx, { shareId: 'zzzzzzzzzz' }),
     );
     expect((error as RequestRejectedError).status).toBe(404);
+    // The service's own code, as sent.
+    expect((error as RequestRejectedError).code).toBe('NOT_FOUND');
     expect(
       await caught(() => fetchSharedStory(r.ctx, { shareId: 'short' })),
     ).toBeInstanceOf(UserInputError);
@@ -813,5 +817,7 @@ describe('fetchStoryQuote', () => {
       fetchStoryQuote(r.ctx, { quoteId: `0x${'00'.repeat(32)}` }),
     );
     expect((error as RequestRejectedError).status).toBe(404);
+    // The service's own code, as sent.
+    expect((error as RequestRejectedError).code).toBe('NOT_FOUND');
   });
 });

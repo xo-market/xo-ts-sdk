@@ -104,6 +104,21 @@ readonly orderHashes: OrderHash[];
 
 ***
 
+### quoteId?
+
+```ts
+readonly quoteId?: string;
+```
+
+The id of the story quote whose placing threw, for `fetchStoryQuote`. Set on the errors of
+`placeStory` once a quote was given; `undefined` otherwise.
+
+#### Inherited from
+
+[`XoError`](XoError.md).[`quoteId`](XoError.md#quoteid)
+
+***
+
 ### requestId?
 
 ```ts

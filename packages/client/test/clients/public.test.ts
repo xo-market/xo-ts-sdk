@@ -225,6 +225,8 @@ describe('the members of a public client', () => {
       'listMyStories',
       'fetchStoryBoosts',
       'fetchStoryQuote',
+      'placeStory',
+      'shareStory',
     ];
     const expected = [
       ...names.filter((name) => !signedInOnly.includes(name)),

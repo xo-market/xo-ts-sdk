@@ -55,7 +55,7 @@ const SIGN_OUT =
   'sign-out: the session (auth layer) revokes its own key with it on close, not a data route';
 /** `POST /api/auth/api-keys`, the one route that creates a key. */
 const SIGN_IN_KEY = `${SIGN_IN} (types eoa and smart_wallet; type privy is a web session)`;
-/** A route the SDK has no method for yet: the Stories writes, and reads of the covered areas. */
+/** A route the SDK has no method for yet: reads and writes of the covered areas. */
 const NOT_YET = 'not part of the SDK yet';
 const CHARTS = `charts: ${NOT_YET} (the orderbook client has the price history)`;
 const COMMENTS = `market comments: ${NOT_YET} (a social feature)`;
@@ -350,11 +350,7 @@ const SKIPPED: readonly SkippedRoute[] = [
   skip('GET', '/api/squads/:id/members', outside('squads')),
   skip('GET', '/api/squads/:id/stats', outside('squads')),
   skip('GET', '/api/squads/leaderboard', outside('squads')),
-  // The Stories writes, which the SDK does not have yet, and the email waitlist signup
-  skip('POST', '/api/stories/packs/:id/quotes', NOT_YET),
-  skip('POST', '/api/stories/quotes', NOT_YET),
-  skip('POST', '/api/stories/quotes/:id/accept', NOT_YET),
-  skip('POST', '/api/stories/quotes/:id/share', NOT_YET),
+  // The email waitlist signup
   skip('POST', '/api/waitlist/signup', WAITLIST),
 ];
 

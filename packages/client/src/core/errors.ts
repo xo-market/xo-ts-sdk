@@ -55,6 +55,11 @@ export class XoError extends Error {
    * every other error.
    */
   declare readonly topic?: 'market' | 'user' | 'portfolio' | 'activity';
+  /**
+   * The id of the story quote whose placing threw, for `fetchStoryQuote`. Set on the errors of
+   * `placeStory` once a quote was given; `undefined` otherwise.
+   */
+  declare readonly quoteId?: string;
 
   constructor(message: string, opts: XoErrorOptions = {}) {
     super(
@@ -85,6 +90,7 @@ export class XoError extends Error {
       message: this.message,
       orderHash: this.orderHash,
       topic: this.topic,
+      quoteId: this.quoteId,
       mayHaveLanded: this.mayHaveLanded,
       ...this.extraJson(),
       cause: this.cause,
@@ -120,7 +126,8 @@ export class AuthRequiredError extends XoError {
  * A service answered with an HTTP error status other than 429: the request was refused
  * (400, 401, 403, 404, 409, 422) or the service failed (5xx). `status` says which, and `code`
  * is the service's own code, such as `trading_paused` (503), `frontend_only` or
- * `insufficient_scope` (403), `order_in_delay_window` (409) or `market_not_found` (404), or
+ * `insufficient_scope` (403), `order_in_delay_window` (409) or `market_not_found` (404), the
+ * Stories codes in upper case as sent (`BALANCE_INSUFFICIENT`, `NOT_FOUND`), or
  * `http_<status>` when the service sent none. A pause of trading is only this code on a 503:
  * there is no separate flag.
  */
@@ -348,6 +355,18 @@ function asCode(value: unknown): string | undefined {
     : undefined;
 }
 
+/**
+ * A code in the `{ error: { code } }` envelope: lower snake case, or upper snake case as the
+ * Stories service writes its codes (`REQUOTE`, `NOT_FOUND`), which the backend relays as sent.
+ */
+const ENVELOPE_CODE_PATTERN = /^(?:[a-z][a-z0-9_]*|[A-Z][A-Z0-9_]*)$/;
+
+function asEnvelopeCode(value: unknown): string | undefined {
+  return typeof value === 'string' && ENVELOPE_CODE_PATTERN.test(value)
+    ? value
+    : undefined;
+}
+
 /** A non-empty string, or a non-empty `string[]` joined with `'; '`. */
 function asMessage(value: unknown): string | undefined {
   if (typeof value === 'string') {
@@ -385,7 +404,7 @@ interface BodyFields {
  *   `{ statusCode, message }` (where `message` may be a `string[]`)
  * - backend 5xx: `{ error_type, correlation_id }`
  * - orderbook: `{ error }`, `{ error, message }` or `{ error, retry_after_ms }`
- * - sponsor: `{ error: { code, message } }`
+ * - sponsor, and the Stories routes of the backend: `{ error: { code, message } }`
  */
 function readBody(body: unknown): BodyFields {
   if (!isRecord(body)) {
@@ -396,7 +415,7 @@ function readBody(body: unknown): BodyFields {
   const envelope = isRecord(error) ? error : undefined;
 
   const code =
-    asCode(response?.error) ?? asCode(error) ?? asCode(envelope?.code);
+    asCode(response?.error) ?? asCode(error) ?? asEnvelopeCode(envelope?.code);
 
   const message =
     asMessage(response?.message) ??
@@ -467,7 +486,8 @@ export interface ParseServiceErrorInput {
  * - a 429 is a {@link RateLimitError}; every other status is a {@link RequestRejectedError}
  *   with the HTTP `status`
  * - code: the first lower-snake-case string among `body.response.error`, `body.error`
- *   and `body.error.code`, otherwise `http_<status>`
+ *   and `body.error.code`, where `body.error.code` may also be upper snake case (the Stories
+ *   service's codes, such as `REQUOTE`, kept as sent), otherwise `http_<status>`
  * - message: `response.message`, `message` (a `string[]` is joined with `'; '`),
  *   `error.message`, or a non-code `error` string, otherwise `<service> responded <status>`
  * - retryAfter (milliseconds): `body.retry_after_ms`, otherwise the `Retry-After` header

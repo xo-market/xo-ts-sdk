@@ -9,8 +9,8 @@
 //   neither a signer nor a key. A `shared` GET needs the key's `account:read` scope, a
 //   `shared` PUT its `account:write` scope.
 //
-// Every route is a read (`GET`) except `settings.updateTrading`, the one write (`PUT`): it is
-// sent once and never retried.
+// Every route is a read (`GET`) except the writes: `settings.updateTrading` (`PUT`) and the
+// Stories quotes, accept and share (`POST`). A write is sent once and never retried.
 //
 // `coverage.ts` is built from this table, so a covered route always has a method and a
 // method never calls a route that coverage does not list.
@@ -18,7 +18,7 @@
 export type RouteAccess = 'public' | 'shared';
 
 export interface Route {
-  method: 'GET' | 'PUT';
+  method: 'GET' | 'PUT' | 'POST';
   /** The backend route template: `:name` segments are filled from validated values. */
   path: string;
   access: RouteAccess;
@@ -32,6 +32,12 @@ const get = (path: string, access: RouteAccess = 'public'): Route => ({
 
 const put = (path: string, access: RouteAccess): Route => ({
   method: 'PUT',
+  path,
+  access,
+});
+
+const post = (path: string, access: RouteAccess): Route => ({
+  method: 'POST',
   path,
   access,
 });
@@ -169,6 +175,11 @@ export const routes = {
   'stories.mine': get('/api/stories/mine', 'shared'),
   'stories.boosts': get('/api/stories/boosts', 'shared'),
   'stories.quote': get('/api/stories/quotes/:id', 'shared'),
+  // Placing and sharing a story: `shared` POSTs, which need the key's `account:write` scope.
+  'stories.createQuote': post('/api/stories/quotes', 'shared'),
+  'stories.createPackQuote': post('/api/stories/packs/:id/quotes', 'shared'),
+  'stories.accept': post('/api/stories/quotes/:id/accept', 'shared'),
+  'stories.share': post('/api/stories/quotes/:id/share', 'shared'),
 } as const satisfies Record<string, Route>;
 
 export type RouteKey = keyof typeof routes;

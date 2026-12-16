@@ -124,7 +124,7 @@ function nonceUnavailable(message: string): XoError {
 }
 
 /** Reads `CTFExchange.nonces(maker)` and decodes the uint128 it returns. */
-async function readNonce(
+export async function readNonce(
   chain: ContractReader,
   exchange: Address,
   maker: Address,

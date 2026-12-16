@@ -254,7 +254,7 @@ function resolveExpiration(
 }
 
 /** 64 random bits, read big-endian. */
-function randomSalt(): bigint {
+export function randomSalt(): bigint {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return new DataView(
     bytes.buffer,
