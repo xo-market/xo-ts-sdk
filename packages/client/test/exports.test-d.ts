@@ -12,6 +12,7 @@ import {
   type DecimalString,
   type EnvironmentConfig,
   type ErrorGuard,
+  FetchStoryQuoteError,
   isPublicClient,
   isSecureClient,
   ListMarketsError,
@@ -37,6 +38,10 @@ import {
   type SignedOrder,
   type Signer,
   type StoredCredentials,
+  type Story,
+  type StoryLeg,
+  type StoryQuote,
+  type StoryQuoteState,
   type SubscriptionHandle,
   type TokenId,
   type TransactionFailedError,
@@ -252,6 +257,26 @@ describe('the public types', () => {
     }
     expectTypeOf<RequestRejectedError>().toExtend<ListMarketsError>();
     expectTypeOf<UserInputError>().toExtend<ListMarketsError>();
+  });
+
+  test('the Stories types: a quote is open, or the story placed from it', () => {
+    // `story` tells the two apart: `state` is open to states added later, so it cannot.
+    const quote = {} as StoryQuote;
+    if (quote.story === null) {
+      expectTypeOf(quote.state).toEqualTypeOf<'QUOTED'>();
+      expectTypeOf(quote.legs).toEqualTypeOf<StoryLeg[]>();
+    } else {
+      expectTypeOf(quote.story).toEqualTypeOf<Story>();
+      expectTypeOf(quote.state).toEqualTypeOf<StoryQuoteState>();
+    }
+    expectTypeOf<'MATCHING'>().toExtend<StoryQuoteState>();
+    expectTypeOf<StoryLeg>().toEqualTypeOf<{
+      fixtureId: string;
+      key: string;
+    }>();
+    expectTypeOf(FetchStoryQuoteError).toExtend<
+      ErrorGuard<FetchStoryQuoteError>
+    >();
   });
 
   test('the signing entry', () => {

@@ -31,6 +31,12 @@ import {
   SCORED_EPOCH,
 } from '../helpers/mockRewardsData';
 import { CRICKET_EVENT_ID } from '../helpers/mockSearchData';
+import {
+  PREVIEW_LEGS,
+  STORY_FIXTURE_ID,
+  STORY_QUOTE_ID,
+  STORY_SHARE_ID,
+} from '../helpers/storiesFixtures';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -341,13 +347,21 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/squads/:id/members', 'public'],
   ['GET', '/api/squads/:id/stats', 'public'],
   ['GET', '/api/squads/leaderboard', 'public'],
+  ['GET', '/api/stories/boosts', 'shared'],
   ['GET', '/api/stories/fixtures', 'public'],
   ['GET', '/api/stories/fixtures/:id/markets', 'public'],
+  ['GET', '/api/stories/fixtures/prices', 'public'],
   ['GET', '/api/stories/mine', 'shared'],
+  ['GET', '/api/stories/packs', 'public'],
+  ['POST', '/api/stories/packs/:id/quotes', 'shared'],
   ['POST', '/api/stories/quotes', 'shared'],
   ['GET', '/api/stories/quotes/:id', 'shared'],
   ['POST', '/api/stories/quotes/:id/accept', 'shared'],
+  ['POST', '/api/stories/quotes/:id/share', 'shared'],
   ['GET', '/api/stories/quotes/preview', 'public'],
+  ['GET', '/api/stories/search', 'public'],
+  ['GET', '/api/stories/shared/:shareId', 'public'],
+  ['GET', '/api/stories/wins', 'public'],
   ['POST', '/api/waitlist/signup', 'public'],
 ];
 
@@ -432,6 +446,19 @@ async function callEverything(client: DataClient): Promise<void> {
   await client.mfa.status();
   await client.markets.search({ q: 'bitcoin' });
   await client.events.cricketMatchFacts(CRICKET_EVENT_ID);
+  await client.stories.fixtures();
+  await client.stories.fixturePrices();
+  await client.stories.fixtureMarkets(STORY_FIXTURE_ID);
+  await client.stories.search('haaland');
+  await client.stories.packs();
+  await client.stories.wins({}, 1).firstPage();
+  await client.stories.shared(STORY_SHARE_ID);
+  await client.stories.quotePreview({
+    legs: PREVIEW_LEGS.map((leg) => `${leg.fixtureId}:${leg.key}`).join(','),
+  });
+  await client.stories.mine({}, 1).firstPage();
+  await client.stories.boosts();
+  await client.stories.quote(STORY_QUOTE_ID);
 }
 
 describe('coverage', () => {
@@ -483,18 +510,22 @@ describe('coverage', () => {
       ).toBeGreaterThan(0);
       for (const match of matches) hit.add(match.key);
     }
-    // A request carries the key exactly when its route is `shared`.
+    // A request carries the key exactly when its route is `shared`. A literal path wins over a
+    // parameter, as in the backend's router: `/stories/quotes/preview` is not a quote id.
     for (const request of backend.requests) {
+      const same = Object.values(routes).filter(
+        (r) => r.method === request.method,
+      );
+      const literal = same.filter((r) => r.path === request.path);
       const access = new Set(
-        Object.values(routes)
-          .filter(
-            (r) =>
-              r.method === request.method &&
+        (literal.length > 0
+          ? literal
+          : same.filter((r) =>
               new RegExp(`^${r.path.replace(/:[A-Za-z]+/g, '[^/]+')}$`).test(
                 request.path,
               ),
-          )
-          .map((r) => r.access),
+            )
+        ).map((r) => r.access),
       );
       expect(access.size, `${request.method} ${request.path}`).toBe(1);
       expect(request.authorization, `${request.method} ${request.path}`).toBe(
@@ -616,29 +647,37 @@ describe('coverage', () => {
     ).toBe(true);
   });
 
-  test('the seven Stories routes are skipped: they are not part of the SDK yet', () => {
-    const stories = coverage.skipped.filter((r) =>
-      r.path.startsWith('/api/stories/'),
-    );
-    expect(stories.map((r) => key(r.method, r.path)).sort()).toEqual([
+  test('the Stories reads are covered; its four writes are skipped, not part of the SDK yet', () => {
+    const covered = coverage.covered
+      .filter((r) => r.path.startsWith('/api/stories/'))
+      .map((r) => key(r.method, r.path))
+      .sort();
+    expect(covered).toEqual([
+      'GET /api/stories/boosts',
       'GET /api/stories/fixtures',
       'GET /api/stories/fixtures/:id/markets',
+      'GET /api/stories/fixtures/prices',
       'GET /api/stories/mine',
+      'GET /api/stories/packs',
       'GET /api/stories/quotes/:id',
       'GET /api/stories/quotes/preview',
+      'GET /api/stories/search',
+      'GET /api/stories/shared/:shareId',
+      'GET /api/stories/wins',
+    ]);
+    const skipped = coverage.skipped.filter((r) =>
+      r.path.startsWith('/api/stories/'),
+    );
+    expect(skipped.map((r) => key(r.method, r.path)).sort()).toEqual([
+      'POST /api/stories/packs/:id/quotes',
       'POST /api/stories/quotes',
       'POST /api/stories/quotes/:id/accept',
+      'POST /api/stories/quotes/:id/share',
     ]);
-    for (const entry of stories) {
+    for (const entry of skipped) {
       expect(entry.reason, key(entry.method, entry.path)).toBe(
         'not part of the SDK yet',
       );
-      // Skipped, never also covered.
-      expect(
-        coverage.covered.some(
-          (r) => r.path === entry.path && r.method === entry.method,
-        ),
-      ).toBe(false);
     }
   });
 

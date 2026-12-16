@@ -55,6 +55,14 @@ import type {
 } from '../actions/rewards';
 import * as rewards from '../actions/rewards';
 import type {
+  FetchSharedStoryRequest,
+  FetchStoryFixtureMarketsRequest,
+  FetchStoryQuotePreviewRequest,
+  FetchStorySearchResultsRequest,
+  ListStoryWinsRequest,
+} from '../actions/stories';
+import * as stories from '../actions/stories';
+import type {
   EventOf,
   ExactSpecs,
   PublicSubscriptionSpec,
@@ -108,6 +116,17 @@ import type {
   UserRewardsEpoch,
 } from '../models/rewards';
 import type { SearchResult } from '../models/search';
+import type {
+  SharedStory,
+  StoryFixture,
+  StoryFixtureMarkets,
+  StoryFixturePrices,
+  StoryLimits,
+  StoryPack,
+  StoryQuotePreview,
+  StorySearchResults,
+  StoryWin,
+} from '../models/stories';
 import { OrderbookClient } from '../orderbook/client';
 import { closedObject } from '../orderbook/internal';
 import type { TradingState } from '../orderbook/schemas';
@@ -197,6 +216,15 @@ export const publicActions = {
   fetchUserRewards: rewards.fetchUserRewards,
   fetchUserRewardsEpoch: rewards.fetchUserRewardsEpoch,
   listUserRewardsOrders: rewards.listUserRewardsOrders,
+  listStoryFixtures: stories.listStoryFixtures,
+  fetchStoryLimits: stories.fetchStoryLimits,
+  fetchStoryFixtureMarkets: stories.fetchStoryFixtureMarkets,
+  fetchStoryFixturePrices: stories.fetchStoryFixturePrices,
+  fetchStorySearchResults: stories.fetchStorySearchResults,
+  listStoryPacks: stories.listStoryPacks,
+  listStoryWins: stories.listStoryWins,
+  fetchSharedStory: stories.fetchSharedStory,
+  fetchStoryQuotePreview: stories.fetchStoryQuotePreview,
 } as const;
 
 /**
@@ -1235,6 +1263,160 @@ export interface PublicClient {
     request: ListUserRewardsOrdersRequest,
     options?: RequestOptions,
   ): Paginated<RewardsOrder>;
+
+  /**
+   * Lists the open sports fixtures a story can pick from, each with its teams, its kickoff and
+   * the time it stops taking stories. They come as one page.
+   *
+   * Nothing is requested until the list is read. A bad option throws at once.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {ListStoryFixturesError} `invalid_request_options` for bad options, and the read
+   *   errors when the request fails.
+   * @example
+   * const page = await client.listStoryFixtures().firstPage();
+   * console.log(page.items.map((fixture) => `${fixture.home.name} v ${fixture.away.name}`));
+   */
+  listStoryFixtures(options?: RequestOptions): Paginated<StoryFixture>;
+
+  /**
+   * Reads the limits a story must keep to: its stake, its number of legs, its odds and its
+   * payout, and the sports that take several legs on one match.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchStoryLimitsError} `invalid_request_options` for bad options, and the read
+   *   errors when the request fails.
+   * @example
+   * const limits = await client.fetchStoryLimits();
+   * console.log(limits.minStake, limits.maxStake, limits.maxLegs);
+   */
+  fetchStoryLimits(options?: RequestOptions): Promise<StoryLimits>;
+
+  /**
+   * Reads the outcomes a story can pick on one fixture, each with its odds and whether it can be
+   * picked now, and the players they name.
+   *
+   * @param request - The `fixtureId`. See {@link FetchStoryFixtureMarketsRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchStoryFixtureMarketsError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `request_rejected` with status 404 for a fixture
+   *   that is not open, and the read errors when the request fails.
+   * @example
+   * const { markets } = await client.fetchStoryFixtureMarkets({ fixtureId: '202612192C381E1A' });
+   * console.log(markets.filter((market) => market.available).map((market) => market.label));
+   */
+  fetchStoryFixtureMarkets(
+    request: FetchStoryFixtureMarketsRequest,
+    options?: RequestOptions,
+  ): Promise<StoryFixtureMarkets>;
+
+  /**
+   * Reads the main prices of every open fixture at once: the winner, and the total and spread
+   * where there are some.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchStoryFixturePricesError} `invalid_request_options` for bad options, and the
+   *   read errors when the request fails.
+   * @example
+   * const prices = await client.fetchStoryFixturePrices();
+   * console.log(prices.pricedAt, prices.fixtures.length);
+   */
+  fetchStoryFixturePrices(
+    options?: RequestOptions,
+  ): Promise<StoryFixturePrices>;
+
+  /**
+   * Finds the open fixtures and the players whose names match a query.
+   *
+   * @param request - The `query`, 2 to 64 characters. See {@link FetchStorySearchResultsRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchStorySearchResultsError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, and the read errors when the request fails.
+   * @example
+   * const results = await client.fetchStorySearchResults({ query: 'haaland' });
+   * console.log(results.players.map((player) => player.name));
+   */
+  fetchStorySearchResults(
+    request: FetchStorySearchResultsRequest,
+    options?: RequestOptions,
+  ): Promise<StorySearchResults>;
+
+  /**
+   * Lists the featured packs on sale: ready-made stories with a boosted price and a limited
+   * number of seats. They come as one page.
+   *
+   * Nothing is requested until the list is read. A bad option throws at once.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {ListStoryPacksError} `invalid_request_options` for bad options, and the read errors
+   *   when the request fails.
+   * @example
+   * const page = await client.listStoryPacks().firstPage();
+   * console.log(page.items.map((pack) => `${pack.name}: ${pack.seatsLeft} left`));
+   */
+  listStoryPacks(options?: RequestOptions): Paginated<StoryPack>;
+
+  /**
+   * Lists the stories that won, a page at a time, sorted by multiplier, payout or time.
+   *
+   * Reading the list makes one request per page, up to page 50. Nothing is requested until the
+   * list is read. A bad request or option throws at once.
+   *
+   * @param request - The sort, the period and the page size. See {@link ListStoryWinsRequest}.
+   * @param options - Cancel, timeout and retries of each request.
+   * @throws {ListStoryWinsError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page
+   *   of this list, `pagination_limit` past page 50, and the read errors when a page fails.
+   * @example
+   * const page = await client.listStoryWins({ sort: 'payout', period: 'today' }).firstPage();
+   * console.log(page.items.map((win) => `${win.user.username} won ${win.payout}`));
+   */
+  listStoryWins(
+    request?: ListStoryWinsRequest,
+    options?: RequestOptions,
+  ): Paginated<StoryWin>;
+
+  /**
+   * Reads a story shared by link, by the share id at the end of the link.
+   *
+   * @param request - The `shareId`. See {@link FetchSharedStoryRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchSharedStoryError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `request_rejected` with status 404 for an
+   *   unknown share id, and the read errors when the request fails.
+   * @example
+   * const story = await client.fetchSharedStory({ shareId: 'aZ3kQ9xT0b' });
+   * console.log(story.status, story.odds, story.legs.length);
+   */
+  fetchSharedStory(
+    request: FetchSharedStoryRequest,
+    options?: RequestOptions,
+  ): Promise<SharedStory>;
+
+  /**
+   * Prices a story before it is quoted: its odds for the legs, and what a stake would cost and
+   * pay. The price is indicative; a quote fixes it.
+   *
+   * @param request - The `legs` and an optional `stake` in USD. See
+   *   {@link FetchStoryQuotePreviewRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchStoryQuotePreviewError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `request_rejected` for legs that cannot be
+   *   combined, and the read errors when the request fails.
+   * @example
+   * const preview = await client.fetchStoryQuotePreview({
+   *   legs: [
+   *     { fixtureId: '2026121668E8BF2E', key: 'full:result:home' },
+   *     { fixtureId: '2026121669F0BE8A', key: 'full:result:home' },
+   *   ],
+   *   stake: '5',
+   * });
+   * console.log(preview.odds, preview.payout, preview.warnings);
+   */
+  fetchStoryQuotePreview(
+    request: FetchStoryQuotePreviewRequest,
+    options?: RequestOptions,
+  ): Promise<StoryQuotePreview>;
 
   /**
    * Streams live events of one or more topics through one handle. Each spec names a topic:
