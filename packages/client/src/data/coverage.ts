@@ -9,8 +9,8 @@
 // areas that the market routes brought up (`/charts`, `/market-comments`,
 // `/contests/:slug/markets`). A public or shared route of any other area (the ambassador
 // programme, badges, parlays, squads, ...) is skipped with `<area>: another area, not part of
-// the SDK yet`. Deposits and withdrawals go through the bridge (Unifold), not the backend: the
-// backend's only route of them here is the account's history (`/users/me/bridge-activities`).
+// the SDK yet`. Deposits and withdrawals go through the backend's `/api/bridge` routes, which the
+// secure client's bridge members call, not the data client: they are skipped with `BRIDGE`.
 // Paths are the backend's route templates under `/api`, spelled as the registry spells them.
 //
 // `covered` is built from `routes.ts`, the table the client methods call, so a covered route
@@ -64,6 +64,9 @@ const CONTESTS = `contests: ${NOT_YET}`;
 const outside = (area: string) => `${area}: another area, ${NOT_YET}`;
 /** `POST /api/waitlist/signup`: it writes an email address, so the data client has no use for it. */
 const WAITLIST = 'email waitlist signup: not part of the SDK';
+/** The `/api/bridge` routes of deposits and withdrawals. */
+const BRIDGE =
+  "deposits and withdrawals: the secure client's bridge members call it, not the data client";
 
 const skip = (method: string, path: string, reason: string): SkippedRoute => ({
   method,
@@ -286,7 +289,12 @@ const SKIPPED: readonly SkippedRoute[] = [
   skip('GET', '/api/badges', outside('badges')),
   skip('GET', '/api/badges/:tokenId', outside('badges')),
   skip('GET', '/api/badges/:tokenId/eligibility', outside('badges')),
+  skip('GET', '/api/bridge/deposit-addresses', BRIDGE),
+  skip('GET', '/api/bridge/deposit-assets', BRIDGE),
   skip('GET', '/api/bridge/has-bridged', outside('bridge')),
+  skip('GET', '/api/bridge/transfers', BRIDGE),
+  skip('GET', '/api/bridge/withdraw-assets', BRIDGE),
+  skip('POST', '/api/bridge/withdraw-address', BRIDGE),
   skip('GET', '/api/contests', outside('contests')),
   skip('GET', '/api/contests/:slug', outside('contests')),
   skip('GET', '/api/contests/:slug/leaderboard', outside('contests')),

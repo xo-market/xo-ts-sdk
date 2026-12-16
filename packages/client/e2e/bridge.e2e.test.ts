@@ -11,10 +11,10 @@ import {
   trackClients,
 } from './setup';
 
-// The deposit and withdrawal reads against the real bridge (Unifold) and XO's backend, with
+// The deposit and withdrawal reads against XO's backend and the bridge behind it, with
 // strict responses, so a field the bridge adds, drops or types differently fails the read.
 //
-// - Without a wallet: the asset lists, which need only XO's publishable key.
+// - Without a wallet: the asset lists, which are public.
 // - With the e2e wallet: its deposit addresses (the same ones every time), its transfers and
 //   XO's history of them. The wallet holds nothing and never moves funds.
 //
@@ -43,9 +43,6 @@ describeLive('Live bridge assets on mainnet (strict, no wallet)', () => {
     transport: liveTransport(),
     strict: true,
     trader: async () => {
-      throw new Error('no wallet in this block');
-    },
-    externalUserId: async () => {
       throw new Error('no wallet in this block');
     },
     usdcBalance: async () => 0n,

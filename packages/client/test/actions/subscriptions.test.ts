@@ -58,7 +58,7 @@ import {
   startSocketBackend,
 } from '../helpers/socketBackend';
 import { fakeSession, nthSubscribe } from '../helpers/socketRig';
-import { testEnv, testEnvWithBridge } from '../helpers/testEnv';
+import { testEnv } from '../helpers/testEnv';
 import {
   type ServerConnection,
   settle,
@@ -1068,13 +1068,13 @@ describe('subscribe on the clients', () => {
 
   async function signedIn() {
     const chain = railChain();
-    chainReads(chain, testEnvWithBridge, defaultChainState(testEnvWithBridge));
+    chainReads(chain, testEnv, defaultChainState(testEnv));
     setClientSeams({
       chain: chain.reader,
       realtime: { orderbookConnection: fast },
     });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { server, env } = await wsEnv(testEnvWithBridge);
+    const { server, env } = await wsEnv(testEnv);
     const { client } = await signedInClient(mswServer, {
       env,
       WebSocket: WsImpl,

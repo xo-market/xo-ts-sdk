@@ -40,7 +40,6 @@ export {
 export {
   type EnvironmentConfig,
   production,
-  type UnifoldConfig,
 } from './core/env';
 export type { Page, Paginated } from './core/paginated';
 export type { RequestOptions } from './core/requestOptions';

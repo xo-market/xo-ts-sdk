@@ -62,7 +62,6 @@ Reconcile it before you send anything again:
 | `chain_not_configured` | `UserInputError` | A bug. Report it. |
 | `rail_not_configured` | `UserInputError` | A bug. Report it. |
 | `sponsor_not_configured` | `UserInputError` | Leave out `environment`, or set `sponsorUrl`. |
-| `bridge_not_available` | `XoError` | Leave out `environment`, or give it `unifold`. |
 | `direct_rail_eoa_only` | `UserInputError` | Leave out `rail` for a smart wallet. |
 | `direct_rail_single_call` | `UserInputError` | Leave out `rail`. |
 | `signer_mismatch` | `UserInputError` | Sign with the owner's key. |
@@ -164,8 +163,9 @@ false`, unless the send itself failed. `insufficient_balance` is under On chain.
 | `mfa_not_supported` | `XoError` | The account uses two-factor withdrawals. Withdraw from the XO website. |
 | `bridge_wait_timeout` | `TimeoutError` | The transfer is still going. Wait again, or check it later. |
 | `not_found` | `XoError` | No deposit has that `transferId`. Check it. |
-| `user_not_found` | `RequestRejectedError` | The bridge has no record of the account yet. Its transfer lists read empty. |
-| `wallet_not_found` | `RequestRejectedError` | As `user_not_found`. |
+| `bridge_not_available` | `XoError` | The bridge takes no withdrawals right now. Nothing was sent. Try again later. |
+| `bridge_unavailable` | `RequestRejectedError` | The bridge did not answer XO's backend (502). Reads are retried; a withdrawal is not, and nothing was sent. Try again later. |
+| `recipient_invalid` | `RequestRejectedError` | The bridge cannot deliver that asset to that recipient. Comes as `invalid_input`, and nothing is sent. |
 | `mfa_required` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
 | `mfa_invalid` | `XoError` | The sponsor's refusal. Comes as `mfa_not_supported`. |
 

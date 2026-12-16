@@ -1,9 +1,9 @@
-// Unifold's answers, as its public API sends them (shapes checked against api.unifold.io,
-// 2026-12-15), cut down to what the tests need.
+// The bridge's answers, as the backend's /api/bridge routes pass them through (shapes checked
+// live, 2026-12-15), cut down to what the tests need.
 
 const USDC_BASE = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
 const USDC_E_XO = '0x80c12230ce677e6f304027a14780edd2a829ab0c';
-const ICON = 'https://unifold.test/icon.svg';
+const ICON = 'https://bridge.xo.test/icon.svg';
 const ICONS = [{ url: ICON, format: 'svg' }];
 
 function depositChain(

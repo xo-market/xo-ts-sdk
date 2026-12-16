@@ -289,7 +289,12 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/badges', 'shared'],
   ['GET', '/api/badges/:tokenId', 'shared'],
   ['GET', '/api/badges/:tokenId/eligibility', 'shared'],
+  ['GET', '/api/bridge/deposit-addresses', 'shared'],
+  ['GET', '/api/bridge/deposit-assets', 'public'],
   ['GET', '/api/bridge/has-bridged', 'shared'],
+  ['GET', '/api/bridge/transfers', 'shared'],
+  ['GET', '/api/bridge/withdraw-assets', 'public'],
+  ['POST', '/api/bridge/withdraw-address', 'shared'],
   ['GET', '/api/contests', 'public'],
   ['GET', '/api/contests/:slug', 'public'],
   ['GET', '/api/contests/:slug/leaderboard', 'public'],
@@ -578,7 +583,7 @@ describe('coverage', () => {
     expect(FRONTEND_ONLY).not.toMatch(/XO-\d+/);
   });
 
-  test('no route of the retired bridge is listed: deposits and withdrawals go through Unifold', () => {
+  test('no route of the retired bridge is listed: deposits and withdrawals go through the backend', () => {
     const all = [...coverage.covered, ...coverage.skipped];
     expect(all.filter((r) => r.path.includes('/halliday/'))).toEqual([]);
     expect(

@@ -1,14 +1,16 @@
-// Unifold's public API, as it answers (checked against api.unifold.io on 2026-12-15 and
-// `@unifold/core` 0.1.91). These shapes stay inside the SDK: `map.ts` turns them into the
+// The bridge's answers, as the XO backend's `/api/bridge` routes pass them through (checked live
+// on 2026-12-15 and 2026-12-16). These shapes stay inside the SDK: `map.ts` turns them into the
 // models of `models/funds.ts`.
 import { z } from 'zod';
 import {
   defineSchema,
   type EnumFactory,
+  nullableSchema,
   type ObjFactory,
+  schemaObject,
 } from '../core/schema';
 
-/** Unifold's execution statuses. */
+/** The bridge's execution statuses. */
 export const EXECUTION_STATUSES = [
   'pending',
   'waiting',
@@ -22,7 +24,7 @@ export const EXECUTION_STATUSES = [
 const iconUrls = (obj: ObjFactory) =>
   z.array(obj({ url: z.string(), format: z.string() })).nullish();
 
-export interface UnifoldWallet {
+export interface WireWallet {
   id: string;
   chain_type: string;
   address_type?: string | null;
@@ -36,13 +38,13 @@ export interface UnifoldWallet {
   action_type?: string;
 }
 
-export interface UnifoldDepositAddresses {
+export interface WireDepositAddresses {
   user_id?: string;
   external_user_id?: string;
-  data: UnifoldWallet[];
+  data: WireWallet[];
 }
 
-export const DepositAddressesSchema = defineSchema<UnifoldDepositAddresses>(
+export const DepositAddressesSchema = defineSchema<WireDepositAddresses>(
   (obj) =>
     obj({
       user_id: z.string().optional(),
@@ -65,7 +67,7 @@ export const DepositAddressesSchema = defineSchema<UnifoldDepositAddresses>(
     }),
 );
 
-export interface UnifoldDepositChain {
+export interface WireDepositChain {
   chain_id: string;
   chain_name: string;
   network: string;
@@ -78,7 +80,7 @@ export interface UnifoldDepositChain {
   minimum_deposit_amount_usd: number;
 }
 
-export interface UnifoldToken<C> {
+export interface WireToken<C> {
   symbol: string;
   currency: string;
   name: string;
@@ -86,7 +88,7 @@ export interface UnifoldToken<C> {
   chains: C[];
 }
 
-export interface UnifoldDestinationChain {
+export interface WireDestinationChain {
   chain_id: string;
   chain_name: string;
   network: string;
@@ -117,7 +119,7 @@ const chainFields = (obj: ObjFactory) => ({
 });
 
 export const SupportedDepositTokensSchema = defineSchema<{
-  data: UnifoldToken<UnifoldDepositChain>[];
+  data: WireToken<WireDepositChain>[];
 }>((obj) =>
   obj({
     data: z.array(
@@ -139,7 +141,7 @@ export const SupportedDepositTokensSchema = defineSchema<{
 );
 
 export const SupportedDestinationTokensSchema = defineSchema<{
-  data: UnifoldToken<UnifoldDestinationChain>[];
+  data: WireToken<WireDestinationChain>[];
 }>((obj) =>
   obj({
     data: z.array(
@@ -148,7 +150,7 @@ export const SupportedDestinationTokensSchema = defineSchema<{
   }),
 );
 
-export interface UnifoldExecution {
+export interface WireExecution {
   id: string;
   transaction_hash: string;
   recipient_address: string;
@@ -219,7 +221,7 @@ const execution = (obj: ObjFactory, enumOf: EnumFactory) =>
   });
 
 export const ExecutionsSchema = defineSchema<{
-  data: UnifoldExecution[];
+  data: WireExecution[];
   total_count: number;
   has_more: boolean;
 }>((obj, enumOf) =>
@@ -230,7 +232,7 @@ export const ExecutionsSchema = defineSchema<{
   }),
 );
 
-export interface UnifoldCryptoEnd {
+export interface WireCryptoEnd {
   type: 'crypto';
   chain_id: string;
   chain_name: string | null;
@@ -240,11 +242,11 @@ export interface UnifoldCryptoEnd {
   token_decimals: number | null;
 }
 
-export interface UnifoldBankEnd {
+export interface WireBankEnd {
   type: 'bank';
 }
 
-export interface UnifoldWithdrawal {
+export interface WireWithdrawal {
   id: string;
   status: string;
   created_at: string;
@@ -252,8 +254,8 @@ export interface UnifoldWithdrawal {
   amount: string | null;
   amount_usd: string | null;
   receipt: { final_amount: string | null; transaction_hash: string | null };
-  source: UnifoldCryptoEnd;
-  destination: UnifoldCryptoEnd | UnifoldBankEnd;
+  source: WireCryptoEnd;
+  destination: WireCryptoEnd | WireBankEnd;
   failure_reason: string | null;
 }
 
@@ -283,7 +285,7 @@ const bankEnd = (obj: ObjFactory) =>
   });
 
 export const WithdrawalsSchema = defineSchema<{
-  data: UnifoldWithdrawal[];
+  data: WireWithdrawal[];
   user_id: string;
 }>((obj, enumOf) =>
   obj({
@@ -312,15 +314,27 @@ export const WithdrawalsSchema = defineSchema<{
   }),
 );
 
-export const VerifyAddressSchema = defineSchema<{
-  valid: boolean;
-  failure_code?: string;
-  message?: string;
-}>((obj) =>
-  obj({
-    valid: z.boolean(),
-    failure_code: z.string().optional(),
-    message: z.string().optional(),
-    metadata: z.record(z.string(), z.unknown()).optional(),
-  }),
-);
+/** `GET /api/bridge/withdraw-assets`: where a withdrawal leaves from, and where it can go. */
+export const WithdrawAssetsSchema = schemaObject<{
+  sources: { data: WireToken<WireDepositChain>[] };
+  destinations: { data: WireToken<WireDestinationChain>[] };
+}>({
+  sources: SupportedDepositTokensSchema,
+  destinations: SupportedDestinationTokensSchema,
+});
+
+/**
+ * `GET /api/bridge/transfers`: the bridge's executions and, for withdrawals, its withdrawal rows.
+ * Either is null when the bridge has no record of the account yet.
+ */
+export const TransfersSchema = schemaObject<{
+  executions: {
+    data: WireExecution[];
+    total_count: number;
+    has_more: boolean;
+  } | null;
+  withdrawals: { data: WireWithdrawal[]; user_id: string } | null;
+}>({
+  executions: nullableSchema(ExecutionsSchema),
+  withdrawals: nullableSchema(WithdrawalsSchema),
+});

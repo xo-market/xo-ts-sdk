@@ -5,10 +5,12 @@ import {
   type DualSchema,
   defineSchema,
   looseEnum,
+  nullableSchema,
   type ObjFactory,
   PageMetaSchema,
   parseResponse,
   type ResponseIssue,
+  schemaObject,
 } from '../../src/core/schema';
 import type { Service } from '../../src/core/types';
 
@@ -509,5 +511,35 @@ describe('PageMetaSchema', () => {
   test('rejects wrong types', () => {
     failure(PageMetaSchema, { ...meta, page: '1' }, lenient());
     failure(PageMetaSchema, { ...meta, hasNextPage: 'yes' }, lenient());
+  });
+});
+
+describe('schemaObject and nullableSchema', () => {
+  const Inner = defineSchema<{ a: number }>((obj) => obj({ a: z.number() }));
+  const Outer = schemaObject<{ x: { a: number }; y: { a: number } | null }>({
+    x: Inner,
+    y: nullableSchema(Inner),
+  });
+
+  test('each field parses with its own schema, in the same flavour', () => {
+    expect(parseResponse(Outer, { x: { a: 1 }, y: null }, strict())).toEqual({
+      x: { a: 1 },
+      y: null,
+    });
+    expect(
+      parseResponse(Outer, { x: { a: 1, extra: 1 }, y: { a: 2 } }, lenient()),
+    ).toMatchObject({ x: { a: 1 }, y: { a: 2 } });
+  });
+
+  test('strict rejects an unknown field at either level; null is only for the nullable one', () => {
+    expect(
+      failure(Outer, { x: { a: 1, extra: 1 }, y: null }, strict()),
+    ).toBeInstanceOf(UnexpectedResponseError);
+    expect(
+      failure(Outer, { x: { a: 1 }, y: null, z: 1 }, strict()),
+    ).toBeInstanceOf(UnexpectedResponseError);
+    expect(failure(Outer, { x: null, y: null }, lenient())).toBeInstanceOf(
+      UnexpectedResponseError,
+    );
   });
 });

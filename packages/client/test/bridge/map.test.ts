@@ -20,7 +20,7 @@ import {
   destinationTokensFixture,
   executionFixture,
   withdrawalFixture,
-} from '../helpers/mockUnifold';
+} from '../helpers/bridgeFixtures';
 
 const TX = `0x${'ab'.repeat(32)}`;
 

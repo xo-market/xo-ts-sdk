@@ -68,9 +68,8 @@ import * as trading from '../actions/trading';
 import { checkLabel } from '../auth/backendAuth';
 import { readProvided } from '../auth/sessionInternal';
 import type { CredentialStore } from '../auth/store';
-import { externalUserIdOf, FundsClient } from '../bridge/funds';
+import { FundsClient } from '../bridge/funds';
 import { isSameAddress, normalizeAddress } from '../core/address';
-import { checkPublishableKey, type EnvironmentConfig } from '../core/env';
 import {
   makeErrorGuard,
   RateLimitError,
@@ -170,11 +169,6 @@ export interface WalletCredentials {
 
 /** The options of {@link createSecureClient}. Only `signer` is required. */
 export interface SecureClientOptions extends PublicClientOptions {
-  /**
-   * Your own Unifold publishable key (`pk_…`) for deposits and withdrawals, in place of XO's.
-   * A secret key (`sk_…`) is refused.
-   */
-  unifoldPublishableKey?: string;
   /**
    * The wallet that signs: `privateKey(key)` or `signerFrom(account)` from
    * `@xomarket/client/viem`, or a signer of your own. Required.
@@ -1299,8 +1293,8 @@ export interface SecureClient extends PublicClient {
    * @param options - The options of a read.
    * @returns The assets, on one page.
    * @throws {ListDepositAssetsError} `invalid_cursor` for a cursor (the list is one page),
-   *   `bridge_not_available` on an environment without deposits, `client_closed`, and the
-   *   errors of a read.
+   *   `bridge_unavailable` when the bridge does not answer XO's backend, `client_closed`, and
+   *   the errors of a read.
    * @example
    * const page = await client.listDepositAssets().firstPage();
    * for (const asset of page.items) console.log(asset.chain, asset.symbol, asset.minimumUsd);
@@ -1315,7 +1309,7 @@ export interface SecureClient extends PublicClient {
    *
    * @param options - The options of a read.
    * @returns The addresses.
-   * @throws {FetchDepositAddressesError} `bridge_not_available`, `client_closed`, an
+   * @throws {FetchDepositAddressesError} `bridge_unavailable`, `client_closed`, an
    *   `UnexpectedResponseError` when the bridge answers with an address that is not for this
    *   trading wallet, and the errors of a read.
    * @example
@@ -1330,7 +1324,7 @@ export interface SecureClient extends PublicClient {
    *
    * @param options - The options of a read.
    * @returns The assets, on one page.
-   * @throws {ListWithdrawAssetsError} `invalid_cursor`, `bridge_not_available`,
+   * @throws {ListWithdrawAssetsError} `invalid_cursor`, `bridge_unavailable`,
    *   `client_closed`, and the errors of a read.
    * @example
    * const page = await client.listWithdrawAssets().firstPage();
@@ -1351,7 +1345,8 @@ export interface SecureClient extends PublicClient {
    * @returns The `transfer` and the mined `transaction`.
    * @throws {WithdrawError} `invalid_input` (amount, asset or recipient),
    *   `insufficient_balance`, `amount_out_of_range` (under the asset's minimum),
-   *   `mfa_not_supported`, `bridge_not_available`, `client_closed`, the rail's refusals (all
+   *   `mfa_not_supported`, `bridge_not_available` (the bridge takes no withdrawals now),
+   *   `bridge_unavailable`, `client_closed`, the rail's refusals (all
    *   `mayHaveLanded: false`, nothing sent), and the errors of the send, which say
    *   `mayHaveLanded: true` with the `transactionHash` when money may have moved.
    * @example
@@ -1372,7 +1367,7 @@ export interface SecureClient extends PublicClient {
    * @param options - The options of a read.
    * @returns The transfers, on one page.
    * @throws {ListBridgeTransfersError} `invalid_input`, `invalid_cursor`,
-   *   `bridge_not_available`, `client_closed`, and the errors of a read.
+   *   `bridge_unavailable`, `client_closed`, and the errors of a read.
    * @example
    * const page = await client.listBridgeTransfers({ direction: 'deposit' }).firstPage();
    */
@@ -1389,7 +1384,7 @@ export interface SecureClient extends PublicClient {
    * @param options - The options of a read.
    * @returns The transfer.
    * @throws {FetchBridgeTransferError} `invalid_input`, `not_found` for a deposit id the
-   *   bridge does not know, `bridge_not_available`, `client_closed`, and the errors of a read.
+   *   bridge does not know, `bridge_unavailable`, `client_closed`, and the errors of a read.
    * @example
    * const transfer = await client.fetchBridgeTransfer({ transferId });
    */
@@ -1651,29 +1646,6 @@ const IMMEDIATE: Readonly<Record<ImmediateName<typeof allActions>, true>> = {
   listRewardsLeaderboard: true,
 };
 
-/**
- * The environment with `key` as its Unifold publishable key, or the environment as it is when
- * no key is given.
- */
-function withUnifoldKey(
-  env: EnvironmentConfig,
-  key: unknown,
-): EnvironmentConfig {
-  if (key === undefined) {
-    return env;
-  }
-  const publishableKey = checkPublishableKey(key, 'unifoldPublishableKey');
-  if (env.unifold === undefined) {
-    throw new UserInputError(
-      `unifoldPublishableKey: the ${env.name} environment has no unifold to use it with`,
-    );
-  }
-  return Object.freeze({
-    ...env,
-    unifold: Object.freeze({ ...env.unifold, publishableKey }),
-  });
-}
-
 const OPTION_KEYS = [
   'environment',
   'fetch',
@@ -1687,7 +1659,6 @@ const OPTION_KEYS = [
   'shutdownHooks',
   'strictResponses',
   'label',
-  'unifoldPublishableKey',
 ] as const;
 
 /**
@@ -1855,10 +1826,7 @@ export async function createSecureClient(
   if (o.signer === undefined) {
     throw new UserInputError(NO_SIGNER);
   }
-  const env = withUnifoldKey(
-    readEnvironment(o.environment),
-    o.unifoldPublishableKey,
-  );
+  const env = readEnvironment(o.environment);
   const fetchImpl = optionalFunction<typeof fetch>(o.fetch, 'fetch');
   const WebSocketImpl = optionalFunction<typeof WebSocket>(
     o.WebSocket,
@@ -1987,23 +1955,13 @@ export async function createSecureClient(
   });
   const traderAddress = async (): Promise<Address> =>
     (await identityOf()).address;
-  // The Unifold user is the account's Privy id, as on the XO website, so the deposit
-  // addresses and the transfers are the ones the website shows. A failed read is not kept.
-  let externalUserId: Promise<string> | undefined;
+  // The backend keys the bridge by the account behind the credential (its Privy id, as on the
+  // XO website), so the deposit addresses and the transfers are the ones the website shows.
   const bridge = new FundsClient({
     env,
     transport,
     strict,
     trader: traderAddress,
-    externalUserId: () => {
-      externalUserId ??= Promise.all([data.account.me(), traderAddress()])
-        .then(([profile, trader]) => externalUserIdOf(profile.privyId, trader))
-        .catch((error: unknown) => {
-          externalUserId = undefined;
-          throw error;
-        });
-      return externalUserId;
-    },
     usdcBalance: async () =>
       readUsdcBalance(chain, env.contracts.usdc, await traderAddress()),
     sendUsdc: async (to, amount) => {

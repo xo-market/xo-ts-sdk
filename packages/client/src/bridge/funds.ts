@@ -1,5 +1,6 @@
-// Deposits and withdrawals through Unifold. Unifold's shapes stay in wire.ts and map.ts; every
-// method here returns the models of models/funds.ts.
+// Deposits and withdrawals through XO's bridge, by way of the XO backend's `/api/bridge` routes.
+// The bridge's shapes stay in wire.ts and map.ts; every method here returns the models of
+// models/funds.ts.
 import {
   type Address,
   getAddress,
@@ -39,13 +40,12 @@ import {
 } from './map';
 import {
   DepositAddressesSchema,
-  ExecutionsSchema,
   SupportedDepositTokensSchema,
-  SupportedDestinationTokensSchema,
-  type UnifoldExecution,
-  type UnifoldWallet,
-  VerifyAddressSchema,
-  WithdrawalsSchema,
+  TransfersSchema,
+  type WireExecution,
+  type WireWallet,
+  type WireWithdrawal,
+  WithdrawAssetsSchema,
 } from './wire';
 
 /** How a wait is bounded. */
@@ -85,51 +85,18 @@ function refused(message: string, code?: string): XoError {
   );
 }
 
-/**
- * The bridge's 404 for an account it has no user or wallet of yet: one that has never had a
- * deposit address. Its lists of transfers are empty, not an error.
- */
-const UNKNOWN_USER_CODES = new Set(['user_not_found', 'wallet_not_found']);
-
-/** `read`'s answer, or `undefined` when the bridge does not know the account yet. */
-async function noneIfUnknownUser<T>(read: Promise<T>): Promise<T | undefined> {
-  try {
-    return await read;
-  } catch (error) {
-    if (
-      error instanceof RequestRejectedError &&
-      error.status === 404 &&
-      UNKNOWN_USER_CODES.has(error.code)
-    ) {
-      return undefined;
-    }
-    throw error;
-  }
-}
-
 /** An answer from the bridge that the SDK will not send money on. */
 function untrusted(message: string): XoError {
   return withLanded(
     new XoError(`${message}. Nothing was sent: report it`, {
       code: 'unexpected_response',
-      service: 'unifold',
+      service: 'backend',
     }),
     false,
   );
 }
 
 const MFA_CODES = new Set(['mfa_required', 'mfa_invalid']);
-
-/**
- * The id Unifold keeps a user's addresses and history under: the XO account's Privy id, as the
- * XO app uses, so the SDK and the app share them; the trading wallet when the account has none.
- */
-export function externalUserIdOf(
-  privyId: string | null | undefined,
-  trader: Address,
-): string {
-  return typeof privyId === 'string' && privyId !== '' ? privyId : trader;
-}
 
 /** A withdrawal's USDC transfer on XO, as {@link FundsClientOptions.readSend} reads it. */
 export interface SentUsdc {
@@ -178,14 +145,12 @@ const REVERTED_REASON =
 
 export interface FundsClientOptions {
   env: EnvironmentConfig;
-  /** The SDK transport. Unifold calls go to its `'unifold'` service. */
+  /** The SDK transport. Bridge calls go to the backend's `/api/bridge` routes. */
   transport: Transport;
   /** Reject answer fields the schemas do not know (contract tests). */
   strict: boolean;
   /** The trading wallet: where deposits land and withdrawals leave from. */
   trader: () => Promise<Address>;
-  /** The Unifold user id ({@link externalUserIdOf}). */
-  externalUserId: () => Promise<string>;
   /** The trading wallet's USDC, in micro-USDC. */
   usdcBalance: () => Promise<bigint>;
   /** Sends USDC from the trading wallet once and waits for it to be mined. */
@@ -207,8 +172,6 @@ export interface FundsClientOptions {
   pollMs?: number;
 }
 
-type Query = Record<string, string | undefined>;
-
 /**
  * The engine behind the deposit and withdrawal members of the secure client.
  *
@@ -222,53 +185,40 @@ export class FundsClient {
     this.#o = o;
   }
 
-  async #get<T>(
-    path: string,
-    schema: DualSchema<T>,
-    query: Query,
-    call?: CallOptions,
-  ): Promise<T> {
-    const raw = await this.#o.transport.request({
-      service: 'unifold',
-      method: 'GET',
-      path,
-      query,
-      ...(call === undefined ? {} : { call }),
-    });
-    return parseResponse(schema, raw, {
-      strict: this.#o.strict,
-      service: 'unifold',
-      path,
-    });
-  }
-
   /**
-   * A POST to the bridge. `retry: 'read'` for the ones that only read (or get the same
-   * deposit addresses again); a withdrawal address is made once, never retried.
+   * One call to the backend's bridge routes. `auth: 'none'` for the public asset lists. A
+   * withdrawal address is asked for once, never retried (`retry: 'none'`).
    */
-  async #post<T>(
+  async #request<T>(
+    method: 'GET' | 'POST',
     path: string,
     schema: DualSchema<T>,
-    body: Record<string, unknown>,
-    call: CallOptions | undefined,
-    retry: 'read' | 'none',
+    o: {
+      auth: 'backend' | 'none';
+      query?: Record<string, string>;
+      body?: Record<string, unknown>;
+      retry?: 'read' | 'none';
+      call?: CallOptions | undefined;
+    },
   ): Promise<T> {
     const raw = await this.#o.transport.request({
-      service: 'unifold',
-      method: 'POST',
+      service: 'backend',
+      method,
       path,
-      body,
-      retry,
-      ...(call === undefined ? {} : { call }),
+      auth: o.auth,
+      ...(o.query === undefined ? {} : { query: o.query }),
+      ...(o.body === undefined ? {} : { body: o.body }),
+      ...(o.retry === undefined ? {} : { retry: o.retry }),
+      ...(o.call === undefined ? {} : { call: o.call }),
     });
     return parseResponse(schema, raw, {
       strict: this.#o.strict,
-      service: 'unifold',
+      service: 'backend',
       path,
     });
   }
 
-  /** USDC.e on XO, as Unifold names a destination. */
+  /** USDC.e on XO, as the bridge names it. */
   #xoUsdc(): { chainType: string; chainId: string; token: string } {
     const { env } = this.#o;
     return {
@@ -280,16 +230,11 @@ export class FundsClient {
 
   /** The tokens and chains a deposit can be sent from. */
   async listDepositAssets(call?: CallOptions): Promise<BridgeAsset[]> {
-    const xo = this.#xoUsdc();
-    const raw = await this.#get(
-      '/v1/public/tokens/supported_deposit_tokens',
+    const raw = await this.#request(
+      'GET',
+      '/api/bridge/deposit-assets',
       SupportedDepositTokensSchema,
-      {
-        destination_token_address: xo.token,
-        destination_chain_id: xo.chainId,
-        destination_chain_type: xo.chainType,
-      },
-      call,
+      { auth: 'none', call },
     );
     return depositAssetsOf(raw, this.#o.env.chainId);
   }
@@ -313,23 +258,12 @@ export class FundsClient {
 
   async #readDepositAddresses(call?: CallOptions): Promise<DepositAddress[]> {
     const xo = this.#xoUsdc();
-    const [externalUserId, trader] = await Promise.all([
-      this.#o.externalUserId(),
-      this.#o.trader(),
-    ]);
-    const raw = await this.#post(
-      '/v1/public/deposit_addresses',
+    const trader = await this.#o.trader();
+    const raw = await this.#request(
+      'GET',
+      '/api/bridge/deposit-addresses',
       DepositAddressesSchema,
-      {
-        external_user_id: externalUserId,
-        destination_chain_type: xo.chainType,
-        destination_chain_id: xo.chainId,
-        destination_token_address: xo.token,
-        recipient_address: trader,
-      },
-      call,
-      // The same addresses every time: safe to ask again.
-      'read',
+      { auth: 'backend', call },
     );
     const wrong = raw.data.find(
       (w) =>
@@ -341,7 +275,7 @@ export class FundsClient {
     if (wrong !== undefined) {
       throw new XoError(
         'The bridge gave a deposit address that does not deliver USDC to your trading wallet on XO: use none of them, and report it',
-        { code: 'unexpected_response', service: 'unifold' },
+        { code: 'unexpected_response', service: 'backend' },
       );
     }
     return raw.data.map((w) => ({
@@ -352,13 +286,17 @@ export class FundsClient {
 
   /** The tokens and chains a withdrawal can deliver. */
   async listWithdrawAssets(call?: CallOptions): Promise<BridgeAsset[]> {
-    const raw = await this.#get(
-      '/v1/public/tokens/supported_destination_tokens',
-      SupportedDestinationTokensSchema,
-      { action_type: 'withdraw', source_chain_type: 'ethereum' },
-      call,
+    return withdrawAssetsOf((await this.#withdrawAssets(call)).destinations);
+  }
+
+  /** The bridge's withdrawal sources (XO's USDC among them) and destinations. */
+  #withdrawAssets(call?: CallOptions) {
+    return this.#request(
+      'GET',
+      '/api/bridge/withdraw-assets',
+      WithdrawAssetsSchema,
+      { auth: 'none', call },
     );
-    return withdrawAssetsOf(raw);
   }
 
   async #resolveAsset(asset: BridgeAsset | string): Promise<BridgeAsset> {
@@ -381,14 +319,10 @@ export class FundsClient {
     return found;
   }
 
-  /** The smallest withdrawal Unifold forwards from XO, in micro-USDC; undefined when unlisted. */
+  /** The smallest withdrawal the bridge forwards from XO, in micro-USDC; undefined when unlisted. */
   async #minimumMicro(): Promise<bigint | undefined> {
     const { env } = this.#o;
-    const raw = await this.#get(
-      '/v1/public/tokens/supported_deposit_tokens',
-      SupportedDepositTokensSchema,
-      { action_type: 'withdraw' },
-    );
+    const raw = (await this.#withdrawAssets()).sources;
     const usdc = env.contracts.usdc.toLowerCase();
     for (const token of raw.data) {
       for (const chain of token.chains) {
@@ -406,7 +340,10 @@ export class FundsClient {
     return undefined;
   }
 
-  /** Checks everything that can be checked before Unifold makes a withdrawal address. */
+  /**
+   * Checks everything that can be checked before the bridge makes a withdrawal address. The
+   * backend checks the recipient with the bridge when it makes the address.
+   */
   async #checkWithdrawal(input: WithdrawInput): Promise<{
     asset: BridgeAsset;
     amount: string;
@@ -440,23 +377,6 @@ export class FundsClient {
         `recipient is an EVM address, but ${asset.symbol} on ${asset.chain} is not on an EVM chain`,
       );
     }
-    const verified = await this.#post(
-      '/v1/public/addresses/verify',
-      VerifyAddressSchema,
-      {
-        chain_type: chainTypeOf(asset.chainFamily),
-        chain_id: asset.chainId,
-        token_address: asset.tokenAddress,
-        recipient_address: recipient,
-      },
-      undefined,
-      'read',
-    );
-    if (!verified.valid) {
-      throw refused(
-        `The bridge cannot deliver ${asset.symbol} on ${asset.chain} to that recipient (${verified.failure_code ?? 'invalid'})`,
-      );
-    }
     const balance = await this.#o.usdcBalance();
     if (micro > balance) {
       throw refused(
@@ -469,7 +389,7 @@ export class FundsClient {
       throw withLanded(
         new XoError(
           "The bridge does not list XO's USDC as a withdrawal source right now, so a withdrawal could not be delivered. Nothing was sent: try again later",
-          { code: 'bridge_not_available', service: 'unifold' },
+          { code: 'bridge_not_available', service: 'backend' },
         ),
         false,
       );
@@ -483,9 +403,9 @@ export class FundsClient {
     return { asset, amount, micro, recipient };
   }
 
-  /** The one ethereum wallet Unifold made on XO for this withdrawal, checked. */
+  /** The one ethereum wallet the bridge made on XO for this withdrawal, checked. */
   #intentOf(
-    wallets: UnifoldWallet[],
+    wallets: WireWallet[],
     asset: BridgeAsset,
     recipient: string,
     trader: Address,
@@ -497,7 +417,7 @@ export class FundsClient {
       );
     }
     const wallet = evm[0];
-    // Unifold lower-cases the EVM addresses it echoes, and only those: an EVM address is the
+    // The bridge lower-cases the EVM addresses it echoes, and only those: an EVM address is the
     // same in any case, a base58 one (Solana) is not.
     const same = (a: string, b: string) =>
       asset.chainFamily === 'evm'
@@ -530,7 +450,7 @@ export class FundsClient {
   }
 
   /**
-   * Withdraws: checks the request, has Unifold make the withdrawal address on XO for the
+   * Withdraws: checks the request, has the bridge make the withdrawal address on XO for the
    * destination, checks that address, and sends the USDC there once.
    */
   async withdraw(
@@ -545,25 +465,8 @@ export class FundsClient {
     };
     try {
       checked = await this.#checkWithdrawal(input);
-      const [externalUserId, trader] = await Promise.all([
-        this.#o.externalUserId(),
-        this.#o.trader(),
-      ]);
-      const raw = await this.#post(
-        '/v1/public/deposit_addresses',
-        DepositAddressesSchema,
-        {
-          external_user_id: externalUserId,
-          action_type: 'withdraw',
-          source_chain_type: 'ethereum',
-          destination_chain_type: chainTypeOf(checked.asset.chainFamily),
-          destination_chain_id: checked.asset.chainId,
-          destination_token_address: checked.asset.tokenAddress,
-          recipient_address: checked.recipient,
-        },
-        undefined,
-        'none',
-      );
+      const trader = await this.#o.trader();
+      const raw = await this.#withdrawAddress(checked.asset, checked.recipient);
       intent = this.#intentOf(
         raw.data,
         checked.asset,
@@ -623,50 +526,71 @@ export class FundsClient {
     };
   }
 
-  async #withdrawals(call?: CallOptions): Promise<BridgeTransfer[]> {
-    const raw = await noneIfUnknownUser(
-      this.#post(
-        '/v1/public/transfers/withdrawals',
-        WithdrawalsSchema,
-        { external_user_id: await this.#o.externalUserId() },
-        call,
-        'read',
-      ),
+  /**
+   * Asks the backend for the withdrawal address. A recipient the bridge cannot deliver to is
+   * refused (`invalid_input`); nothing was made or sent.
+   */
+  async #withdrawAddress(asset: BridgeAsset, recipient: string) {
+    try {
+      return await this.#request(
+        'POST',
+        '/api/bridge/withdraw-address',
+        DepositAddressesSchema,
+        {
+          auth: 'backend',
+          body: {
+            chainType: chainTypeOf(asset.chainFamily),
+            chainId: asset.chainId,
+            tokenAddress: asset.tokenAddress,
+            recipient,
+          },
+          retry: 'none',
+        },
+      );
+    } catch (error) {
+      if (
+        error instanceof RequestRejectedError &&
+        error.status === 400 &&
+        error.code === 'recipient_invalid'
+      ) {
+        throw refused(
+          `The bridge cannot deliver ${asset.symbol} on ${asset.chain} to that recipient`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * The bridge's records of the account's deposits, or of its withdrawals: its executions, and
+   * for withdrawals its withdrawal rows too. None when the bridge does not know the account.
+   */
+  async #transfers(
+    direction: BridgeDirection,
+    call?: CallOptions,
+  ): Promise<{ executions: WireExecution[]; withdrawals: WireWithdrawal[] }> {
+    const raw = await this.#request(
+      'GET',
+      '/api/bridge/transfers',
+      TransfersSchema,
+      { auth: 'backend', query: { action: direction }, call },
     );
-    return raw === undefined ? [] : raw.data.map(mapWithdrawal);
+    return {
+      executions: raw.executions?.data ?? [],
+      withdrawals: raw.withdrawals?.data ?? [],
+    };
   }
 
   async #deposits(call?: CallOptions): Promise<BridgeTransfer[]> {
-    return this.#executions('deposit', call);
-  }
-
-  /** The bridge's executions of one kind: deposits, or the onward legs of withdrawals. */
-  async #executions(
-    direction: BridgeDirection,
-    call?: CallOptions,
-  ): Promise<BridgeTransfer[]> {
-    return (await this.#rawExecutions(direction, call)).map((row) =>
-      mapExecution(row, direction),
+    return (await this.#transfers('deposit', call)).executions.map((row) =>
+      mapExecution(row, 'deposit'),
     );
   }
 
-  async #rawExecutions(
-    direction: BridgeDirection,
-    call?: CallOptions,
-  ): Promise<UnifoldExecution[]> {
-    const raw = await noneIfUnknownUser(
-      this.#post(
-        '/v1/public/direct_executions/query',
-        ExecutionsSchema,
-        {
-          external_user_id: await this.#o.externalUserId(),
-          action_type: direction,
-        },
-        call,
-        'read',
-      ),
+  async #withdrawals(call?: CallOptions): Promise<BridgeTransfer[]> {
+    return (await this.#transfers('withdraw', call)).withdrawals.map(
+      mapWithdrawal,
     );
-    return raw === undefined ? [] : raw.data;
   }
 
   /**
@@ -678,8 +602,8 @@ export class FundsClient {
    */
   async #executionOf(
     sent: SentUsdc,
-    executions: UnifoldExecution[],
-  ): Promise<UnifoldExecution | undefined> {
+    executions: WireExecution[],
+  ): Promise<WireExecution | undefined> {
     const chainId = String(this.#o.env.chainId);
     const amount = sent.amount.toString();
     const from =
@@ -708,7 +632,7 @@ export class FundsClient {
       this.#o.sendsTo(sent.to, from, sent.blockNumber),
     ]);
     const mined = sweeps.filter(
-      (s): s is { e: UnifoldExecution; block: bigint } => s.block !== undefined,
+      (s): s is { e: WireExecution; block: bigint } => s.block !== undefined,
     );
     const earlierSends = sends.filter(
       (s) =>
@@ -768,10 +692,9 @@ export class FundsClient {
       // website follows). The withdrawal row wins; an execution is read as the withdrawal.
       const sameTx = (hash: string) => (t: BridgeTransfer) =>
         t.source.transactionHash?.toLowerCase() === hash.toLowerCase();
-      const [withdrawals, rawExecutions] = await Promise.all([
-        this.#withdrawals(call),
-        this.#rawExecutions('withdraw', call),
-      ]);
+      const read = await this.#transfers('withdraw', call);
+      const rawExecutions = read.executions;
+      const withdrawals = read.withdrawals.map(mapWithdrawal);
       const executions = rawExecutions.map((row) =>
         mapExecution(row, 'withdraw'),
       );
@@ -813,7 +736,7 @@ export class FundsClient {
     if (found === undefined) {
       throw new XoError(`The bridge has no deposit ${id}`, {
         code: 'not_found',
-        service: 'unifold',
+        service: 'backend',
       });
     }
     return found;

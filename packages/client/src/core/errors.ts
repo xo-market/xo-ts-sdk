@@ -387,8 +387,7 @@ interface BodyFields {
  * - orderbook: `{ error }`, `{ error, message }` or `{ error, retry_after_ms }`
  * - sponsor: `{ error: { code, message } }`
  */
-/** `bridge`: the body is the bridge's (Unifold's), which names its errors in `error_type`. */
-function readBody(body: unknown, bridge: boolean): BodyFields {
+function readBody(body: unknown): BodyFields {
   if (!isRecord(body)) {
     return {};
   }
@@ -397,10 +396,7 @@ function readBody(body: unknown, bridge: boolean): BodyFields {
   const envelope = isRecord(error) ? error : undefined;
 
   const code =
-    asCode(response?.error) ??
-    asCode(error) ??
-    asCode(envelope?.code) ??
-    (bridge ? asCode(body.error_type) : undefined);
+    asCode(response?.error) ?? asCode(error) ?? asCode(envelope?.code);
 
   const message =
     asMessage(response?.message) ??
@@ -471,7 +467,7 @@ export interface ParseServiceErrorInput {
  * - a 429 is a {@link RateLimitError}; every other status is a {@link RequestRejectedError}
  *   with the HTTP `status`
  * - code: the first lower-snake-case string among `body.response.error`, `body.error`
- *   and `body.error.code` (and, for the bridge, `body.error_type`), otherwise `http_<status>`
+ *   and `body.error.code`, otherwise `http_<status>`
  * - message: `response.message`, `message` (a `string[]` is joined with `'; '`),
  *   `error.message`, or a non-code `error` string, otherwise `<service> responded <status>`
  * - retryAfter (milliseconds): `body.retry_after_ms`, otherwise the `Retry-After` header
@@ -479,7 +475,7 @@ export interface ParseServiceErrorInput {
  */
 export function parseServiceError(input: ParseServiceErrorInput): XoError {
   const { service, status, body, headers } = input;
-  const fields = attempt(() => readBody(body, service === 'unifold')) ?? {};
+  const fields = attempt(() => readBody(body)) ?? {};
 
   const code = fields.code ?? `http_${status}`;
   const message = fields.message ?? `${service} responded ${status}`;

@@ -6,7 +6,7 @@ import {
 
 /**
  * The environment unit tests run on: a fake chain on the reserved `.test` domain, so no test
- * can reach a real host. It has a sponsor and no bridge. The contracts are the mainnet
+ * can reach a real host. It has a sponsor; deposits and withdrawals go through its backend. The contracts are the mainnet
  * addresses, which the tests only ever use as opaque values.
  *
  * Built with `resolveEnvironment`, so it is validated and deep-frozen like any custom config.
@@ -25,15 +25,4 @@ export const testEnv: EnvironmentConfig = resolveEnvironment({
   siweUri: 'https://app.xo.test',
   contracts: { ...production.contracts },
   kernelVersion: '0.3.1',
-});
-
-/** Unifold's fake API in the tests. */
-export const TEST_UNIFOLD_URL = 'https://unifold.xo.test';
-/** The publishable key the tests send to it. */
-export const TEST_UNIFOLD_KEY = 'pk_test_xo';
-
-/** `testEnv` plus deposits and withdrawals (Unifold), for the tests of `xo.bridge`. */
-export const testEnvWithBridge: EnvironmentConfig = resolveEnvironment({
-  ...testEnv,
-  unifold: { apiUrl: TEST_UNIFOLD_URL, publishableKey: TEST_UNIFOLD_KEY },
 });

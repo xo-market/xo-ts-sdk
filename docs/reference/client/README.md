@@ -47,7 +47,6 @@ guard of each member's errors. Nothing here needs a Node builtin.
 - [StoredCredentials](interfaces/StoredCredentials.md)
 - [SubscriptionHandle](interfaces/SubscriptionHandle.md)
 - [TransactionHandle](interfaces/TransactionHandle.md)
-- [UnifoldConfig](interfaces/UnifoldConfig.md)
 - [WalletCredentials](interfaces/WalletCredentials.md)
 - [WireOrder](interfaces/WireOrder.md)
 - [XoErrorOptions](interfaces/XoErrorOptions.md)

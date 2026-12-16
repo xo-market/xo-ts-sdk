@@ -543,7 +543,7 @@ The transfer.
 #### Throws
 
 `invalid_input`, `not_found` for a deposit id the
-  bridge does not know, `bridge_not_available`, `client_closed`, and the errors of a read.
+  bridge does not know, `bridge_unavailable`, `client_closed`, and the errors of a read.
 
 #### Example
 
@@ -654,7 +654,7 @@ The addresses.
 
 #### Throws
 
-`bridge_not_available`, `client_closed`, an
+`bridge_unavailable`, `client_closed`, an
   `UnexpectedResponseError` when the bridge answers with an address that is not for this
   trading wallet, and the errors of a read.
 
@@ -2187,7 +2187,7 @@ The transfers, on one page.
 #### Throws
 
 `invalid_input`, `invalid_cursor`,
-  `bridge_not_available`, `client_closed`, and the errors of a read.
+  `bridge_unavailable`, `client_closed`, and the errors of a read.
 
 #### Example
 
@@ -2312,8 +2312,8 @@ The assets, on one page.
 #### Throws
 
 `invalid_cursor` for a cursor (the list is one page),
-  `bridge_not_available` on an environment without deposits, `client_closed`, and the
-  errors of a read.
+  `bridge_unavailable` when the bridge does not answer XO's backend, `client_closed`, and
+  the errors of a read.
 
 #### Example
 
@@ -3075,7 +3075,7 @@ The assets, on one page.
 
 #### Throws
 
-`invalid_cursor`, `bridge_not_available`,
+`invalid_cursor`, `bridge_unavailable`,
   `client_closed`, and the errors of a read.
 
 #### Example
@@ -3827,7 +3827,8 @@ The `transfer` and the mined `transaction`.
 
 `invalid_input` (amount, asset or recipient),
   `insufficient_balance`, `amount_out_of_range` (under the asset's minimum),
-  `mfa_not_supported`, `bridge_not_available`, `client_closed`, the rail's refusals (all
+  `mfa_not_supported`, `bridge_not_available` (the bridge takes no withdrawals now),
+  `bridge_unavailable`, `client_closed`, the rail's refusals (all
   `mayHaveLanded: false`, nothing sent), and the errors of the send, which say
   `mayHaveLanded: true` with the `transactionHash` when money may have moved.
 
