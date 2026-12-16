@@ -134,6 +134,41 @@ for (const market of event.markets ?? []) {
 
 `listEvents`, `listSeries`, `listCategories` and `listBrowseItems` read the rest of XO's catalog.
 
+## Search
+
+`listSearchResults` finds the events and markets, the convictions and the profiles that match a
+text. A page holds up to `pageSize` results of each part you search.
+
+<!-- snippet: docs/snippets/markets.ts#search -->
+```ts
+const { items } = await client
+  .listSearchResults({ query: 'bitcoin', sections: ['markets'], pageSize: 5 })
+  .firstPage();
+
+for (const result of items) {
+  if (result.kind === 'event') {
+    console.log(result.event.title, result.event.matchedMarkets.length);
+  } else if (result.kind === 'market') {
+    console.log(result.market.title, result.market.conditionId);
+  }
+}
+```
+
+## Cricket scorecards
+
+For a cricket match, `fetchCricketMatchFacts` reads the latest scorecard XO holds: the teams, the
+toss, the lineups and each innings. It is a 404 for an event without one.
+
+<!-- snippet: docs/snippets/markets.ts#cricket -->
+```ts
+const facts = await client.fetchCricketMatchFacts({ eventId });
+
+console.log(facts.status, facts.teams.home.name, 'v', facts.teams.away.name);
+for (const innings of facts.innings) {
+  console.log(innings.label, innings.extras?.total);
+}
+```
+
 ## Liquidity rewards
 
 Some markets pay USDC to makers whose orders rest near the midpoint.

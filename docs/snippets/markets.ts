@@ -103,6 +103,33 @@ export async function readEvent(client: PublicClient, slug: string) {
   return event;
 }
 
+export async function search(client: PublicClient) {
+  // #region search
+  const { items } = await client
+    .listSearchResults({ query: 'bitcoin', sections: ['markets'], pageSize: 5 })
+    .firstPage();
+
+  for (const result of items) {
+    if (result.kind === 'event') {
+      console.log(result.event.title, result.event.matchedMarkets.length);
+    } else if (result.kind === 'market') {
+      console.log(result.market.title, result.market.conditionId);
+    }
+  }
+  // #endregion search
+}
+
+export async function cricket(client: PublicClient, eventId: string) {
+  // #region cricket
+  const facts = await client.fetchCricketMatchFacts({ eventId });
+
+  console.log(facts.status, facts.teams.home.name, 'v', facts.teams.away.name);
+  for (const innings of facts.innings) {
+    console.log(innings.label, innings.extras?.total);
+  }
+  // #endregion cricket
+}
+
 export async function rewardsMarkets(client: PublicClient) {
   // #region rewards-markets
   const { items } = await client.listRewardPools().firstPage();

@@ -1714,6 +1714,7 @@ type ImmediateName<A> = {
 const IMMEDIATE: Readonly<Record<ImmediateName<typeof allActions>, true>> = {
   listMarkets: true,
   listBrowseItems: true,
+  listSearchResults: true,
   listEvents: true,
   listSubevents: true,
   listSeries: true,

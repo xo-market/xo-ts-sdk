@@ -1,3 +1,4 @@
+import { HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import {
   afterAll,
@@ -9,6 +10,7 @@ import {
   vi,
 } from 'vitest';
 import {
+  fetchCricketMatchFacts,
   fetchEvent,
   fetchSeries,
   listEvents,
@@ -32,6 +34,11 @@ import {
   SERIES_SLUG,
   SUB_EVENT_ID,
 } from '../helpers/mockBackendData';
+import {
+  CRICKET_EVENT_ID,
+  CRICKET_PLAYED_EVENT_ID,
+  cricketFactsFixture,
+} from '../helpers/mockSearchData';
 import { wireStyleKeys } from '../helpers/modelKeys';
 import { rejectedWith } from '../helpers/rejections';
 
@@ -419,5 +426,166 @@ describe('fetchSeries', () => {
     const spy = vi.spyOn(r.transport, 'request');
     await fetchSeries(r.ctx, { id: SERIES_ID }, { retries: 0, timeout: 111 });
     expect(spy.mock.calls[0]?.[0].call).toEqual({ timeoutMs: 111, retries: 0 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// fetchCricketMatchFacts
+// ---------------------------------------------------------------------------
+
+describe('fetchCricketMatchFacts', () => {
+  test('a match not started: teams, schedule, and no innings yet; no credentials', async () => {
+    const r = actionRig(server, { session: true });
+    const facts = await fetchCricketMatchFacts(r.ctx, {
+      eventId: CRICKET_EVENT_ID,
+    });
+    expect(backendCalls(r)).toEqual([
+      `GET /api/v1/events/${CRICKET_EVENT_ID}/cricket-match-facts`,
+    ]);
+    expect(r.backend.requests[0]?.authorization).toBeNull();
+    expect(facts).toEqual({
+      eventId: CRICKET_EVENT_ID,
+      updatedAt: '2026-12-16T07:31:31.819Z',
+      status: 'NS',
+      note: null,
+      format: 'ODI',
+      competition: 'Big Bash League',
+      season: '1836',
+      round: '6th Match',
+      venue: null,
+      toss: null,
+      playerOfMatch: null,
+      startDate: '2026-12-19T08:15:00.000000Z',
+      teams: {
+        home: {
+          id: '54',
+          name: 'Sydney Thunder',
+          logo: 'https://cdn.sportmonks.com/images/cricket/teams/22/54.png',
+        },
+        away: {
+          id: '53',
+          name: 'Sydney Sixers',
+          logo: 'https://cdn.sportmonks.com/images/cricket/teams/21/53.png',
+        },
+      },
+      lineups: { home: [], away: [] },
+      innings: [],
+      playerImages: {},
+    });
+  });
+
+  test('a match in play: the scorecard of each innings', async () => {
+    const r = actionRig(server);
+    const facts = await fetchCricketMatchFacts(r.ctx, {
+      eventId: CRICKET_PLAYED_EVENT_ID,
+    });
+    expect(facts.lineups).toEqual({
+      home: ['Rohit Sharma'],
+      away: ['David Warner'],
+    });
+    expect(facts.playerImages).toEqual({
+      'Rohit Sharma': 'https://example.com/rohit.png',
+    });
+    expect(facts.innings).toEqual([
+      {
+        id: '11',
+        label: 'India 1st innings',
+        teamId: '1',
+        batting: [
+          {
+            playerId: '501',
+            name: 'Rohit Sharma',
+            type: 'batting',
+            status: 'not out',
+            runs: '45',
+            balls: '30',
+            fours: '4',
+            sixes: '2',
+            overs: null,
+            maidens: null,
+            wickets: null,
+            strikeRate: '150.00',
+            economy: null,
+          },
+        ],
+        bowling: [
+          expect.objectContaining({
+            playerId: '601',
+            name: 'Pat Cummins',
+            overs: '3.0',
+            wickets: '1',
+            economy: '9.33',
+          }),
+        ],
+        wickets: [
+          {
+            id: '701',
+            score: '62-1',
+            over: '7.2',
+            bowler: 'Pat Cummins',
+            batter: 'Shubman Gill',
+          },
+        ],
+        extras: {
+          runs: '5',
+          text: 'b 1, lb 2, w 2',
+          total: '67',
+          overs: '8.0',
+        },
+      },
+    ]);
+  });
+
+  test('a snapshot without playerImages reads as no pictures', async () => {
+    const r = actionRig(server);
+    r.backend.override = (request) => {
+      if (!request.path.endsWith('/cricket-match-facts')) return undefined;
+      const { data } = cricketFactsFixture() as {
+        data: Record<string, unknown>;
+      };
+      delete data.playerImages;
+      return HttpResponse.json({ data });
+    };
+    const facts = await fetchCricketMatchFacts(r.ctx, {
+      eventId: CRICKET_EVENT_ID,
+    });
+    expect(facts.playerImages).toEqual({});
+  });
+
+  test('a player whose picture is null is left out of playerImages', async () => {
+    const r = actionRig(server);
+    r.backend.override = (request) => {
+      if (!request.path.endsWith('/cricket-match-facts')) return undefined;
+      const { data } = cricketFactsFixture() as {
+        data: Record<string, unknown>;
+      };
+      data.playerImages = {
+        'Jason Sangha': 'https://example.com/jason.png',
+        'Sam Konstas': null,
+      };
+      return HttpResponse.json({ data });
+    };
+    const facts = await fetchCricketMatchFacts(r.ctx, {
+      eventId: CRICKET_EVENT_ID,
+    });
+    expect(facts.playerImages).toEqual({
+      'Jason Sangha': 'https://example.com/jason.png',
+    });
+  });
+
+  test('an event XO has no facts for is a 404; a bad request is invalid_input, nothing sent', async () => {
+    const r = actionRig(server);
+    const missing = await caught(() =>
+      fetchCricketMatchFacts(r.ctx, { eventId: EVENT_ID }),
+    );
+    expect(missing).toSatisfy(rejectedWith(404));
+    r.backend.requests.length = 0;
+    for (const bad of [undefined, {}, { eventId: 'x' }, { id: EVENT_ID }]) {
+      const error = await caught(() =>
+        fetchCricketMatchFacts(r.ctx, bad as never),
+      );
+      expect(error, JSON.stringify(bad)).toBeInstanceOf(UserInputError);
+    }
+    expect(r.backend.requests).toEqual([]);
   });
 });

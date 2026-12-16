@@ -92,6 +92,11 @@ const SKIPPED: readonly SkippedRoute[] = [
   ),
   skip('POST', '/api/markets/:id/like', FRONTEND_ONLY),
   skip('POST', '/api/markets/:id/unlike', FRONTEND_ONLY),
+  skip(
+    'GET',
+    '/api/markets/page-sections',
+    'web app layout: not part of the SDK',
+  ),
   // Events
   skip('POST', '/api/v1/events/:eventId/comments', FRONTEND_ONLY),
   skip('GET', '/api/v1/events/:eventId/activity', NOT_YET),
@@ -197,6 +202,17 @@ const SKIPPED: readonly SkippedRoute[] = [
   skip('GET', '/api/users/me/referral2-stats/config', NOT_YET),
   skip('GET', '/api/users/me/referral2-stats/referred-users', NOT_YET),
   skip('GET', '/api/users/me/referral2-stats/usdc-payouts', NOT_YET),
+  // The Stories referral reads: the referral programme's, like the public referral routes below
+  skip(
+    'GET',
+    '/api/users/me/referral2-stats/stories-usdc-payouts',
+    outside('referrals'),
+  ),
+  skip(
+    'GET',
+    '/api/users/me/referral2-stats/story-rewards',
+    outside('referrals'),
+  ),
   skip('GET', '/api/users/me/requests', FRONTEND_ONLY),
   skip('POST', '/api/users/me/restore-username', FRONTEND_ONLY),
   skip('GET', '/api/users/me/rewards/history', NOT_YET),

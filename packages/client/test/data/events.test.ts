@@ -9,6 +9,7 @@ import {
   vi,
 } from 'vitest';
 import { UserInputError } from '../../src/core/errors';
+import { CricketMatchFactsAnswerSchema } from '../../src/data/catalogSchemas';
 import { caught, dataRig, expectNoRequest, last } from '../helpers/dataRig';
 import {
   EVENT_COUNT,
@@ -19,6 +20,12 @@ import {
   SERIES_SLUG,
   SUB_EVENT_ID,
 } from '../helpers/mockBackendData';
+import {
+  CRICKET_EVENT_ID,
+  CRICKET_PLAYED_EVENT_ID,
+  cricketFactsFixture,
+  cricketPlayedFixture,
+} from '../helpers/mockSearchData';
 import { rejectedWith } from '../helpers/rejections';
 
 const server = setupServer();
@@ -331,5 +338,82 @@ describe('what the backend has been seen to send (live check)', () => {
       false,
       false,
     ]);
+  });
+});
+
+describe('events.cricketMatchFacts', () => {
+  test('GET /api/v1/events/:eventId/cricket-match-facts, no credentials; the live answer parses strictly, unwrapped', async () => {
+    const { client, backend } = dataRig(server, {
+      strict: true,
+      session: true,
+    });
+    const facts = await client.events.cricketMatchFacts(CRICKET_EVENT_ID);
+    const request = last(backend);
+    expect(request.path).toBe(
+      `/api/v1/events/${CRICKET_EVENT_ID}/cricket-match-facts`,
+    );
+    expect(request.query).toEqual({});
+    expect(request.authorization).toBeNull();
+    expect(facts).toEqual(cricketFactsFixture().data);
+  });
+
+  test('a match in play, with every field of the payload, parses strictly', async () => {
+    const { client } = dataRig(server, { strict: true });
+    const facts = await client.events.cricketMatchFacts(
+      CRICKET_PLAYED_EVENT_ID,
+    );
+    expect(facts).toEqual(cricketPlayedFixture().data);
+    expect(facts.innings[0]?.batting[0]?.runs).toBe('45');
+  });
+
+  test('the feed’s own objects are loose in strict mode too: unknown fields parse, field types are still checked', () => {
+    const odd = cricketPlayedFixture() as {
+      data: Record<string, unknown> & {
+        innings: Array<Record<string, unknown> & { batting: unknown[] }>;
+      };
+    };
+    odd.data.weather = 'sunny';
+    const innings = odd.data.innings[0];
+    if (innings === undefined) throw new Error('fixture has an innings');
+    innings.powerplay = '1-6';
+    (innings.batting[0] as Record<string, unknown>).dismissal = 'c Smith';
+    const parsed = CricketMatchFactsAnswerSchema.strict.parse(odd).data;
+    expect((parsed as unknown as { weather: string }).weather).toBe('sunny');
+    expect(parsed.innings[0]?.batting[0]?.runs).toBe('45');
+    // A known field of the wrong type is still refused, in both flavours.
+    const wrong = cricketPlayedFixture() as {
+      data: { innings: Array<{ batting: Array<Record<string, unknown>> }> };
+    };
+    (wrong.data.innings[0]?.batting[0] as Record<string, unknown>).runs = 45;
+    expect(() => CricketMatchFactsAnswerSchema.strict.parse(wrong)).toThrow();
+    expect(() => CricketMatchFactsAnswerSchema.lenient.parse(wrong)).toThrow();
+    // The backend-owned envelope stays strict.
+    expect(() =>
+      CricketMatchFactsAnswerSchema.strict.parse({
+        ...cricketPlayedFixture(),
+        extra: true,
+      }),
+    ).toThrow();
+  });
+
+  test('playerImages may hold null for a player without a picture', () => {
+    const facts = cricketPlayedFixture() as { data: Record<string, unknown> };
+    facts.data.playerImages = { 'Rohit Sharma': null };
+    expect(
+      CricketMatchFactsAnswerSchema.strict.parse(facts).data.playerImages,
+    ).toEqual({ 'Rohit Sharma': null });
+  });
+
+  test('an event without facts is a 404; a bad id is refused before any request', async () => {
+    const { client, backend } = dataRig(server);
+    const missing = await caught(() =>
+      client.events.cricketMatchFacts(EVENT_ID),
+    );
+    expect(missing).toSatisfy(rejectedWith(404));
+    backend.requests.length = 0;
+    expect(() => client.events.cricketMatchFacts('not-a-uuid')).toThrow(
+      UserInputError,
+    );
+    expectNoRequest(backend);
   });
 });

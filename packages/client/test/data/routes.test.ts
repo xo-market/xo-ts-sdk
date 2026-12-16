@@ -29,6 +29,7 @@ import {
   REWARD_MARKET,
   SCORED_EPOCH,
 } from '../helpers/mockRewardsData';
+import { CRICKET_EVENT_ID } from '../helpers/mockSearchData';
 
 // The request every client method sends for a given call: the method, the exact path, the
 // exact query and whether a credential goes with it. This is the matrix the other test files
@@ -511,6 +512,19 @@ const CASES: Case[] = [
     path: '/api/mfa/status',
     query: {},
     keyed: true,
+  },
+  {
+    name: 'markets.search',
+    call: (c) =>
+      c.markets.search({ q: 'bitcoin', types: ['markets'], page: 1, take: 5 }),
+    path: '/api/search',
+    query: { q: 'bitcoin', types: 'markets', page: '1', take: '5' },
+  },
+  {
+    name: 'events.cricketMatchFacts',
+    call: (c) => c.events.cricketMatchFacts(CRICKET_EVENT_ID),
+    path: `/api/v1/events/${CRICKET_EVENT_ID}/cricket-match-facts`,
+    query: {},
   },
 ];
 

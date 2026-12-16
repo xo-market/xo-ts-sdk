@@ -124,6 +124,47 @@ console.log(market.variant, market.creator, market.commitment?.status);
 
 ***
 
+### fetchCricketMatchFacts()
+
+```ts
+fetchCricketMatchFacts(request, options?): Promise<CricketMatchFacts>;
+```
+
+Reads the latest facts XO holds for a cricket match: the teams, toss, venue and format, the
+lineups, and the scorecard of each innings with its fall of wickets and extras. A figure not
+given yet is `null`; before the match starts the lineups and innings are empty. XO refreshes
+the facts while the match is played: read them again for the latest. No credentials are sent.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchCricketMatchFactsRequest`](../type-aliases/FetchCricketMatchFactsRequest.md) | The `eventId` of the match. |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`CricketMatchFacts`](../type-aliases/CricketMatchFacts.md)\>
+
+#### Throws
+
+`invalid_input` for a request without a valid `eventId`,
+  `invalid_request_options` for bad options, and a 404 [RequestRejectedError](../classes/RequestRejectedError.md) when XO has
+  no facts for the event: it is not a cricket match, none have come in yet, or there is no
+  such event.
+
+#### Example
+
+```ts
+const facts = await client.fetchCricketMatchFacts({ eventId });
+console.log(facts.status, facts.teams.home.name, 'v', facts.teams.away.name);
+for (const innings of facts.innings) {
+  console.log(innings.label, innings.extras?.total);
+}
+```
+
+***
+
 ### fetchEvent()
 
 ```ts
@@ -1540,6 +1581,50 @@ Nothing is requested until the list is read. A bad option throws at once.
 const page = await client.listRewardPools().firstPage();
 for (const pool of page.items) {
   console.log(pool.market?.title, pool.programmes.map((p) => `${p.dailyPool} ${p.currency}`));
+}
+```
+
+***
+
+### listSearchResults()
+
+```ts
+listSearchResults(request, options?): Paginated<SearchResult>;
+```
+
+Searches XO for a text, a page at a time: the events and markets, the convictions and the
+user profiles that match it, as one list. A page holds up to `pageSize` results of each
+section, events and markets first, then convictions, then profiles, and has more while any
+section has. A market off the order book has `conditionId: null`. When nothing matches in
+markets or convictions for a text of 5 characters or more, the first page holds the closest
+live results there instead, with `suggested: true`. No credentials are sent.
+
+Nothing is requested until the list is read. A bad request or option throws at once.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`ListSearchResultsRequest`](../type-aliases/ListSearchResultsRequest.md) | The `query`, and the `sections` and `pageSize`. See [ListSearchResultsRequest](../type-aliases/ListSearchResultsRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of each request. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`SearchResult`](../type-aliases/SearchResult.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page of
+  this list, and the read errors when a page fails.
+
+#### Example
+
+```ts
+const page = await client.listSearchResults({ query: 'bitcoin', pageSize: 5 }).firstPage();
+for (const result of page.items) {
+  if (result.kind === 'event') console.log(result.event.title, result.event.matchedMarkets.length);
+  if (result.kind === 'market') console.log(result.market.title, result.market.conditionId);
 }
 ```
 

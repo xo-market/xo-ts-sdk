@@ -13,17 +13,24 @@ import {
   UserInputError,
   XoError,
 } from '../core/errors';
+import { pagePaginator } from '../core/paginate';
 import { type Paginated, toPaginated } from '../core/paginated';
 import {
   parseRequestOptions,
   type RequestOptions,
 } from '../core/requestOptions';
 import type { ConditionId } from '../core/types';
+import type { SearchAnswer } from '../data/catalogSchemas';
 import {
   type BrowseMarketsParams,
+  isSearchText,
   type ListMarketsParams,
   MAX_PAGE,
+  MAX_SEARCH_PAGE,
+  MAX_SEARCH_TAKE,
   type ScopedMarketsParams,
+  SEARCH_SECTIONS,
+  type SearchParams,
 } from '../data/params';
 import type { RewardsMarketConfig } from '../data/rewardsSchemas';
 import type { EffectiveFeeConfig, Market as RawMarket } from '../data/schemas';
@@ -42,11 +49,27 @@ import {
   toListedMarket,
   toMarket,
 } from '../models/market';
+import {
+  type SearchResult,
+  type SearchSection,
+  toSearchConvictionResult,
+  toSearchMarketResult,
+  toSearchProfileResult,
+} from '../models/search';
 import type { OrderbookMarket } from '../orderbook/schemas';
 import { exactlyOne, fields, pageNumberOf, parseInput } from './internal';
 
 export type { TradableReason } from '../markets/resolve';
 export type { BrowseItem } from '../models/browse';
+export type {
+  SearchConviction,
+  SearchEvent,
+  SearchEventMarket,
+  SearchMarket,
+  SearchProfile,
+  SearchResult,
+  SearchSection,
+} from '../models/search';
 
 // The market actions: lists of CLOB markets, one market with everything joined, and whether a
 // market can be traded. Only CLOB markets with two outcomes are modelled; a list leaves the
@@ -639,5 +662,120 @@ export function listBrowseItems(
       ctx.data.markets.browse({ ...params, page: pageNumberOf(cursor) }, call),
     toBrowseItem,
     { maxPage: MAX_PAGE },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// listSearchResults
+// ---------------------------------------------------------------------------
+
+/** What {@link PublicClient.listSearchResults} takes. */
+export type ListSearchResultsRequest = {
+  /**
+   * The text to look for: 2 to 100 characters once trimmed and without one leading `@`.
+   * Case does not matter.
+   */
+  query: string;
+  /** The parts to search, each once. All three when left out. */
+  sections?: SearchSection[];
+  /** How many results of each section a page holds, from 1 to 50. 12 when left out. */
+  pageSize?: number;
+};
+
+const ListSearchResultsSchema = z.strictObject({
+  query: z.string({ error: 'must be a string' }).refine(isSearchText, {
+    error: 'must be 2 to 100 characters once trimmed and without a leading @',
+  }),
+  sections: z
+    .array(fields.oneOf(SEARCH_SECTIONS), {
+      error: 'must be a list of markets, convictions or profiles',
+    })
+    .min(1, { error: 'must name at least one section' })
+    .refine((list) => new Set(list).size === list.length, {
+      error: 'must name each section once',
+    })
+    .optional(),
+  pageSize: fields.whole(1, MAX_SEARCH_TAKE).optional(),
+});
+
+/** The error union of {@link PublicClient.listSearchResults}. */
+export type ListSearchResultsError =
+  | UserInputError
+  | RequestRejectedError
+  | RateLimitError
+  | TimeoutError
+  | TransportError
+  | RequestAbortedError
+  | UnexpectedResponseError
+  | PaginationLimitError;
+/** The guard of {@link ListSearchResultsError}. */
+export const ListSearchResultsError = makeErrorGuard(
+  UserInputError,
+  RequestRejectedError,
+  RateLimitError,
+  TimeoutError,
+  TransportError,
+  RequestAbortedError,
+  UnexpectedResponseError,
+  PaginationLimitError,
+);
+
+/** The results of one page of a search, in the order of the sections. */
+function searchResultsOf(answer: SearchAnswer): SearchResult[] {
+  const { data, meta } = answer;
+  const results: SearchResult[] = [];
+  for (const row of data.markets) {
+    const result = toSearchMarketResult(row, meta.markets.suggested);
+    if (result !== undefined) {
+      results.push(result);
+    }
+  }
+  for (const row of data.convictions) {
+    results.push(toSearchConvictionResult(row, meta.convictions.suggested));
+  }
+  for (const row of data.profiles) {
+    results.push(toSearchProfileResult(row, meta.profiles.suggested));
+  }
+  return results;
+}
+
+/**
+ * Lists the results of a search, a page at a time: one request per page, across the sections.
+ *
+ * The public documentation is on the `PublicClient` member of the same name.
+ */
+export function listSearchResults(
+  ctx: ActionContext,
+  request: ListSearchResultsRequest,
+  options?: RequestOptions,
+): Paginated<SearchResult> {
+  const input: ListSearchResultsRequest = parseInput(
+    'listSearchResults',
+    request,
+    ListSearchResultsSchema,
+  );
+  const call = parseRequestOptions(options);
+  const params: SearchParams = {
+    q: input.query,
+    ...(input.sections === undefined ? {} : { types: input.sections }),
+    ...(input.pageSize === undefined ? {} : { take: input.pageSize }),
+  };
+  return toPaginated(
+    'search',
+    (cursor) =>
+      pagePaginator(async (page) => {
+        const answer = await ctx.data.markets.search({ ...params, page }, call);
+        const { meta } = answer;
+        return {
+          items: searchResultsOf(answer),
+          hasNext:
+            meta.markets.hasNextPage ||
+            meta.convictions.hasNextPage ||
+            meta.profiles.hasNextPage,
+          raw: answer,
+        };
+      }, pageNumberOf(cursor)),
+    (result) => result,
+    { maxPage: MAX_SEARCH_PAGE },
   );
 }

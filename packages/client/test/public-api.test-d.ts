@@ -306,6 +306,12 @@ describe('PublicClient is pinned to the actions it binds', () => {
     expectTypeOf<PublicClient['listBrowseItems']>().toEqualTypeOf<
       BoundAction<Actions['listBrowseItems']>
     >();
+    expectTypeOf<PublicClient['listSearchResults']>().toEqualTypeOf<
+      BoundAction<Actions['listSearchResults']>
+    >();
+    expectTypeOf<PublicClient['fetchCricketMatchFacts']>().toEqualTypeOf<
+      BoundAction<Actions['fetchCricketMatchFacts']>
+    >();
     expectTypeOf<PublicClient['listEvents']>().toEqualTypeOf<
       BoundAction<Actions['listEvents']>
     >();
