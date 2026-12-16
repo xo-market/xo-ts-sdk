@@ -1293,8 +1293,8 @@ export interface SecureClient extends PublicClient {
    * @param options - The options of a read.
    * @returns The assets, on one page.
    * @throws {ListDepositAssetsError} `invalid_cursor` for a cursor (the list is one page),
-   *   `bridge_not_available` on an environment without deposits, `client_closed`, and the
-   *   errors of a read.
+   *   `bridge_unavailable` when the bridge does not answer XO's backend, `client_closed`, and
+   *   the errors of a read.
    * @example
    * const page = await client.listDepositAssets().firstPage();
    * for (const asset of page.items) console.log(asset.chain, asset.symbol, asset.minimumUsd);
@@ -1309,7 +1309,7 @@ export interface SecureClient extends PublicClient {
    *
    * @param options - The options of a read.
    * @returns The addresses.
-   * @throws {FetchDepositAddressesError} `bridge_not_available`, `client_closed`, an
+   * @throws {FetchDepositAddressesError} `bridge_unavailable`, `client_closed`, an
    *   `UnexpectedResponseError` when the bridge answers with an address that is not for this
    *   trading wallet, and the errors of a read.
    * @example
@@ -1324,7 +1324,7 @@ export interface SecureClient extends PublicClient {
    *
    * @param options - The options of a read.
    * @returns The assets, on one page.
-   * @throws {ListWithdrawAssetsError} `invalid_cursor`, `bridge_not_available`,
+   * @throws {ListWithdrawAssetsError} `invalid_cursor`, `bridge_unavailable`,
    *   `client_closed`, and the errors of a read.
    * @example
    * const page = await client.listWithdrawAssets().firstPage();
@@ -1345,7 +1345,8 @@ export interface SecureClient extends PublicClient {
    * @returns The `transfer` and the mined `transaction`.
    * @throws {WithdrawError} `invalid_input` (amount, asset or recipient),
    *   `insufficient_balance`, `amount_out_of_range` (under the asset's minimum),
-   *   `mfa_not_supported`, `bridge_not_available`, `client_closed`, the rail's refusals (all
+   *   `mfa_not_supported`, `bridge_not_available` (the bridge takes no withdrawals now),
+   *   `bridge_unavailable`, `client_closed`, the rail's refusals (all
    *   `mayHaveLanded: false`, nothing sent), and the errors of the send, which say
    *   `mayHaveLanded: true` with the `transactionHash` when money may have moved.
    * @example
@@ -1366,7 +1367,7 @@ export interface SecureClient extends PublicClient {
    * @param options - The options of a read.
    * @returns The transfers, on one page.
    * @throws {ListBridgeTransfersError} `invalid_input`, `invalid_cursor`,
-   *   `bridge_not_available`, `client_closed`, and the errors of a read.
+   *   `bridge_unavailable`, `client_closed`, and the errors of a read.
    * @example
    * const page = await client.listBridgeTransfers({ direction: 'deposit' }).firstPage();
    */
@@ -1383,7 +1384,7 @@ export interface SecureClient extends PublicClient {
    * @param options - The options of a read.
    * @returns The transfer.
    * @throws {FetchBridgeTransferError} `invalid_input`, `not_found` for a deposit id the
-   *   bridge does not know, `bridge_not_available`, `client_closed`, and the errors of a read.
+   *   bridge does not know, `bridge_unavailable`, `client_closed`, and the errors of a read.
    * @example
    * const transfer = await client.fetchBridgeTransfer({ transferId });
    */

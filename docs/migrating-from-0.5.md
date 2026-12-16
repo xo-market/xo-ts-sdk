@@ -1,7 +1,8 @@
 # Migrating from 0.5
 
-0.6.0 moves deposits and withdrawals to XO's new bridge, Unifold. The previous bridge no longer
-answers, so every deposit and withdrawal call of 0.5 fails: upgrade to keep moving funds.
+0.6.0 moves deposits and withdrawals to XO's new bridge, through XO's backend. The previous
+bridge no longer answers, so every deposit and withdrawal call of 0.5 fails: upgrade to keep
+moving funds.
 Everything else (markets, orders, positions, rewards, real-time data) works as before.
 
 ## Deposits
@@ -66,12 +67,9 @@ The bridge's own error codes (`quote_expired`, `bridge_funding_claimed`,
 
 ## Environment
 
-Mainnet needs no change. On a custom `environment`:
-
-- `bridge: true` is refused. Set `unifold: { apiUrl, publishableKey }` instead, or leave it out
-  for an environment without deposits and withdrawals (`bridge_not_available`).
-- `createSecureClient({ unifoldPublishableKey })` uses your own Unifold publishable key
-  (`pk_…`) in place of XO's. A secret key (`sk_…`) is refused.
+Mainnet needs no change. On a custom `environment`, `bridge: true` is refused: leave it out.
+Deposits and withdrawals go through the environment's `backendUrl`, signed in with the client's
+own credentials, so there is nothing else to set.
 
 ## Next steps
 
