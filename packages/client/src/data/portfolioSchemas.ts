@@ -157,6 +157,11 @@ export interface PortfolioPosition {
   costBasis?: RawUnitsString | null;
   /** The stake that settled, in dollars. */
   settledStake?: DecimalString | null;
+  /**
+   * What the shares still held at settlement cost, in dollars, fees included: `settledStake` less
+   * what the shares sold before settlement cost. `null` when it cannot be worked out.
+   */
+  settledHeldStake?: DecimalString | null;
   /** What the settled position paid out, in dollars. `null` before it pays. */
   settledPayout?: DecimalString | null;
   /** The shares bought that settled. */
@@ -265,6 +270,7 @@ const positionFields = (obj: ObjFactory, enumOf: EnumFactory) => ({
   feeAmount: rawUnits.nullish(),
   costBasis: rawUnits.nullish(),
   settledStake: decimalString.nullish(),
+  settledHeldStake: decimalString.nullish(),
   settledPayout: decimalString.nullish(),
   settledSharesBought: decimalString.nullish(),
   exitedBeforeSettlement: z.boolean().optional(),
