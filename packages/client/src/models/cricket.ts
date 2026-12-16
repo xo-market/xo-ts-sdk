@@ -128,7 +128,7 @@ export type CricketMatchFacts = {
   lineups: { home: string[]; away: string[] };
   /** The innings, in order. */
   innings: CricketInnings[];
-  /** A player's name to a picture of them. Empty when XO has none. */
+  /** A player's name to a picture of them. A player without one is left out; empty when XO has none. */
   playerImages: Record<string, string>;
 };
 
@@ -204,6 +204,10 @@ export function toCricketMatchFacts(
     teams: { home: toTeam(raw.teams.home), away: toTeam(raw.teams.away) },
     lineups: { home: [...raw.lineups.home], away: [...raw.lineups.away] },
     innings: raw.innings.map(toInnings),
-    playerImages: { ...raw.playerImages },
+    playerImages: Object.fromEntries(
+      Object.entries(raw.playerImages ?? {}).filter(
+        (entry): entry is [string, string] => entry[1] !== null,
+      ),
+    ),
   };
 }

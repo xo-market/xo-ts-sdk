@@ -552,6 +552,27 @@ describe('fetchCricketMatchFacts', () => {
     expect(facts.playerImages).toEqual({});
   });
 
+  test('a player whose picture is null is left out of playerImages', async () => {
+    const r = actionRig(server);
+    r.backend.override = (request) => {
+      if (!request.path.endsWith('/cricket-match-facts')) return undefined;
+      const { data } = cricketFactsFixture() as {
+        data: Record<string, unknown>;
+      };
+      data.playerImages = {
+        'Jason Sangha': 'https://example.com/jason.png',
+        'Sam Konstas': null,
+      };
+      return HttpResponse.json({ data });
+    };
+    const facts = await fetchCricketMatchFacts(r.ctx, {
+      eventId: CRICKET_EVENT_ID,
+    });
+    expect(facts.playerImages).toEqual({
+      'Jason Sangha': 'https://example.com/jason.png',
+    });
+  });
+
   test('an event XO has no facts for is a 404; a bad request is invalid_input, nothing sent', async () => {
     const r = actionRig(server);
     const missing = await caught(() =>

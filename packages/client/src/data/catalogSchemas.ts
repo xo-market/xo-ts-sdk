@@ -899,12 +899,21 @@ export interface CricketMatchFactsWire {
   teams: { home: CricketSide; away: CricketSide };
   lineups: { home: string[]; away: string[] };
   innings: CricketInningsWire[];
-  /** A player's full name to a portrait URL. Absent on older snapshots. */
-  playerImages?: Record<string, string>;
+  /** A player's full name to a portrait URL, or `null`. Absent on older snapshots. */
+  playerImages?: Record<string, string | null>;
 }
 
+// The facts are the score feed's payload, kept and returned as the feed sent it: the backend
+// checks only a few top-level fields, and passes the rest through (the live answer already
+// carries `playerImages`, which no type declares). So every object of the payload stays loose in
+// both flavours, as the rewards service's objects do: a strict parse would reject a field the
+// backend never promised. The field types are still checked. The cast only unifies the static
+// type, as in `core/schema.ts`, so the wire types carry no index signature.
+const feedObject = z.looseObject as ObjFactory;
+
 export const CricketMatchFactsAnswerSchema = dataOf<CricketMatchFactsWire>(
-  (obj) => {
+  () => {
+    const obj = feedObject;
     const text = z.string().nullable();
     const side = obj({ id: z.string(), name: z.string(), logoUrl: text });
     const row = obj({
@@ -966,7 +975,7 @@ export const CricketMatchFactsAnswerSchema = dataOf<CricketMatchFactsWire>(
           }).nullable(),
         }),
       ),
-      playerImages: z.record(z.string(), z.string()).optional(),
+      playerImages: z.record(z.string(), z.string().nullable()).optional(),
     });
   },
 );

@@ -88,7 +88,7 @@ The scorer's note, such as the result.
 playerImages: Record<string, string>;
 ```
 
-A player's name to a picture of them. Empty when XO has none.
+A player's name to a picture of them. A player without one is left out; empty when XO has none.
 
 ***
 
