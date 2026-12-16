@@ -90,11 +90,17 @@ export function fundsRig(
     blockReads: [] as string[],
     /** USDC transfers into INTENT on XO; SENT_TX's own is there by default. */
     sendsTo: [
-      { blockNumber: SENT_BLOCK, logIndex: 0, amount: 3_000_000n },
+      {
+        blockNumber: SENT_BLOCK,
+        logIndex: 0,
+        amount: 3_000_000n,
+        transactionHash: SENT_TX as Hex | undefined,
+      },
     ] as Array<{
       blockNumber: bigint;
       logIndex: number;
       amount: bigint;
+      transactionHash?: Hex;
     }>,
   };
   const record = async (request: Request) => {

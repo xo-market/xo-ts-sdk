@@ -324,6 +324,7 @@ describe('createChainReader', () => {
             amount: 3_000_000n,
             blockNumber: 16n,
             logIndex: 0,
+            transactionHash: TX_HASH,
           },
         ],
       });
@@ -356,6 +357,7 @@ describe('createChainReader', () => {
           amount: 3_000_000n,
           blockNumber: 16n,
           logIndex: 0,
+          transactionHash: TX_HASH,
         },
       ]);
       const [request] = seen;

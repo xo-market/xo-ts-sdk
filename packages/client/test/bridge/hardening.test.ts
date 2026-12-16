@@ -427,4 +427,71 @@ describe('a withdrawal the bridge records only by its own sweep', () => {
       status: 'PENDING',
     });
   });
+
+  describe('in the list', () => {
+    test('is listed under the XO transaction that funded it, the id withdraw returned', async () => {
+      const { funds, state } = fundsRig(server);
+      state.withdrawExecutions.push(sweep({}));
+      state.withdrawals.push(
+        withdrawalFixture({ sourceTx: SWEEP, status: 'succeeded' }),
+      );
+      const [listed] = await funds.listTransfers({ direction: 'withdraw' });
+      expect(listed).toMatchObject({
+        transferId: SENT_TX,
+        source: { transactionHash: SENT_TX },
+      });
+      const fetched = await funds.fetchTransfer({ transferId: SENT_TX });
+      expect(listed?.transferId).toBe(fetched.transferId);
+    });
+
+    test('two sends of the same amount pair with the two sweeps in chain order', async () => {
+      const { funds, state } = fundsRig(server);
+      const SECOND_SEND = `0x${'c2'.repeat(32)}` as const;
+      const SECOND_SWEEP = `0x${'5f'.repeat(32)}`;
+      state.sendsTo.push({
+        blockNumber: 110n,
+        logIndex: 0,
+        amount: 3_000_000n,
+        transactionHash: SECOND_SEND,
+      });
+      state.blocks[SECOND_SWEEP] = 115n;
+      state.withdrawExecutions.push(
+        sweep({ id: 'second', sweepTx: SECOND_SWEEP }),
+        sweep({ id: 'first' }),
+      );
+      state.withdrawals.push(
+        withdrawalFixture({ sourceTx: SECOND_SWEEP }),
+        withdrawalFixture({ sourceTx: SWEEP }),
+      );
+      const listed = await funds.listTransfers({ direction: 'withdraw' });
+      expect(listed.map((t) => t.transferId).sort()).toEqual(
+        [SENT_TX, SECOND_SEND].sort(),
+      );
+      const bySource = Object.fromEntries(
+        listed.map((t) => [t.transferId, t.source.transactionHash]),
+      );
+      expect(bySource).toEqual({
+        [SENT_TX]: SENT_TX,
+        [SECOND_SEND]: SECOND_SEND,
+      });
+    });
+
+    test('a sweep mined before the send is not paired with it', async () => {
+      const { funds, state } = fundsRig(server);
+      state.blocks[SWEEP] = 95n;
+      state.withdrawExecutions.push(sweep({}));
+      state.withdrawals.push(withdrawalFixture({ sourceTx: SWEEP }));
+      const [listed] = await funds.listTransfers({ direction: 'withdraw' });
+      expect(listed?.transferId).toBe(SWEEP);
+    });
+
+    test('a sweep no send on XO funded keeps the bridge id', async () => {
+      const { funds, state } = fundsRig(server);
+      state.sendsTo.length = 0;
+      state.withdrawExecutions.push(sweep({}));
+      state.withdrawals.push(withdrawalFixture({ sourceTx: SWEEP }));
+      const [listed] = await funds.listTransfers({ direction: 'withdraw' });
+      expect(listed?.transferId).toBe(SWEEP);
+    });
+  });
 });
