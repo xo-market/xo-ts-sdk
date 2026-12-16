@@ -12,7 +12,7 @@ import {
 } from 'vitest';
 import {
   AuthRequiredError,
-  type RequestRejectedError,
+  RequestRejectedError,
   UnexpectedResponseError,
   UserInputError,
 } from '../../src/core/errors';
@@ -624,6 +624,29 @@ describe('portfolio.openOrders (cursor)', () => {
       OpenOrder['originalSizeMicro']
     >().toEqualTypeOf<RawUnitsString>();
     expectTypeOf<OpenOrder['price']>().toEqualTypeOf<DecimalString>();
+  });
+
+  test("an error body in the { error: { code } } envelope keeps the service's own code, upper case too", async () => {
+    // The route passes the order book aggregator's error through: not a Stories route.
+    const { client, backend } = dataRig(server, { session: true });
+    backend.override = (request) =>
+      request.path === '/api/users/me/open-orders'
+        ? HttpResponse.json(
+            { error: { code: 'UPSTREAM_UNAVAILABLE', message: 'try later' } },
+            { status: 502 },
+          )
+        : undefined;
+    const error = await client.portfolio
+      .openOrders()
+      .firstPage()
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(error).toBeInstanceOf(RequestRejectedError);
+    expect((error as RequestRejectedError).status).toBe(502);
+    expect((error as RequestRejectedError).code).toBe('UPSTREAM_UNAVAILABLE');
+    expect((error as RequestRejectedError).message).toBe('try later');
   });
 
   describe('orderId', () => {

@@ -4,6 +4,18 @@ The typed configuration every client uses: URLs, chain id and contract addresses
 
 ## Properties
 
+### appUrl?
+
+```ts
+appUrl?: string;
+```
+
+The XO website of this environment, for example `https://app.xo.market`: links the SDK
+hands out, such as a shared story's page, are on it. Optional: without it, such a link is
+`null`. [production](../variables/production.md) has one.
+
+***
+
 ### backendSocketUrl
 
 ```ts

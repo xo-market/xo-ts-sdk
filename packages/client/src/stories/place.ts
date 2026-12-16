@@ -243,7 +243,7 @@ export async function placeStoryFlow(
     );
     wire = toWireOrder(struct, signature);
     const expiresAtMs = Date.parse(quote.expiresAt);
-    if (!(ctxNowMs(ctx) < expiresAtMs)) {
+    if (!(ctx.clock.nowMs() < expiresAtMs)) {
       throw new XoError(
         'The quote expired before it could be accepted: nothing was sent. Place the story again for a new quote',
         { code: 'story_quote_expired' },
@@ -254,11 +254,6 @@ export async function placeStoryFlow(
     throw notSent(error, quoteId);
   }
   return accept(ctx, quoteId, wire);
-}
-
-/** The server's time in milliseconds, to the second. */
-function ctxNowMs(ctx: ActionContext): number {
-  return ctx.clock.nowSec() * 1000;
 }
 
 /** Sends the accept once, then settles what it did. */
@@ -369,10 +364,16 @@ async function settle(
   );
 }
 
-/** The link to a shared story on the XO website, from the environment's web address. */
-export function shareUrl(siweUri: string, shareId: string): string | null {
+/** The link to a shared story on the XO website (`appUrl`), or `null` without one. */
+export function shareUrl(
+  appUrl: string | undefined,
+  shareId: string,
+): string | null {
+  if (appUrl === undefined) {
+    return null;
+  }
   try {
-    return new URL(`/stories/s/${encodeURIComponent(shareId)}`, siweUri).href;
+    return new URL(`/stories/s/${encodeURIComponent(shareId)}`, appUrl).href;
   } catch {
     return null;
   }

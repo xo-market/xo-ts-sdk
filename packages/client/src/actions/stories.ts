@@ -702,8 +702,8 @@ export type ShareStoryResult = {
   /** The share id: 10 letters and digits, the same on every call. */
   shareId: string;
   /**
-   * The story's page on the XO website, from the environment's web address (`siweUri`), or
-   * `null` when it has none that makes a link.
+   * The story's page on the XO website (the environment's `appUrl`, `https://app.xo.market` on
+   * mainnet), or `null` for an environment without one.
    */
   url: string | null;
 };
@@ -725,5 +725,5 @@ export async function shareStory(
   const input = parseSendInput('shareStory', request, QuoteSchema);
   openForSend(ctx, 'shareStory');
   const { shareId } = await ctx.data.stories.share(input.quoteId.toLowerCase());
-  return { shareId, url: shareUrl(ctx.env.siweUri, shareId) };
+  return { shareId, url: shareUrl(ctx.env.appUrl, shareId) };
 }

@@ -22,12 +22,14 @@ import type { ChainReader } from '../../src/account/chain';
 import type { PlaceStoryRequest } from '../../src/actions/stories';
 import { placeStory, shareStory } from '../../src/actions/stories';
 import type { SecureParts } from '../../src/clients/context';
+import { Clock } from '../../src/core/clock';
+import { production } from '../../src/core/env';
 import { UserInputError, XoError } from '../../src/core/errors';
 import { orderDomain, orderTypedData } from '../../src/signing/order';
 import { toStoryQuote } from '../../src/stories/map';
 import { MARKET_MANAGER_ABI } from '../../src/stories/place';
 import type { TradingIdentity } from '../../src/wallet/identity';
-import { type ActionRigOptions, actionRig } from '../helpers/actionRig';
+import { type ActionRigOptions, actionRig, NOW_MS } from '../helpers/actionRig';
 import { caught, env } from '../helpers/dataRig';
 import { currentUserFixture } from '../helpers/mockAccountData';
 import { BASE, routing } from '../helpers/mockBackendData';
@@ -474,6 +476,45 @@ describe('placeStory', () => {
     expect(calls(r)).toEqual(['GET /api/users/me', `POST ${QUOTE_PATH}`]);
   });
 
+  test("placeStory: a signer slower than the quote's lifetime is refused after signing, nothing sent", async () => {
+    const r = rig();
+    // The quote is open until 10.5 s past the server's time when it arrives.
+    r.fake.quote = () => ({
+      ...storyQuoteCreatedAnswer(),
+      wallet: SMART_WALLET,
+      expiresAt: new Date(NOW_MS + 10_500).toISOString(),
+    });
+    let now = NOW_MS;
+    const clock = new Clock({
+      fetchServerTimeSec: async () => Math.floor(now / 1000),
+      now: () => now,
+    });
+    let signatures = 0;
+    // Signing takes 10.7 s: 200 ms past the quote's end, within the same second.
+    const slow = {
+      ...signer,
+      signTypedData: (td: Parameters<typeof signer.signTypedData>[0]) => {
+        signatures += 1;
+        now += 10_700;
+        return signer.signTypedData(td);
+      },
+    };
+    const ctx = {
+      ...r.ctx,
+      clock,
+      secure: { ...r.ctx.secure, signer: slow },
+    } as typeof r.ctx;
+
+    const error = (await caught(() => placeStory(ctx, request))) as XoError;
+
+    expect(error.code).toBe('story_quote_expired');
+    expect(error.mayHaveLanded).toBe(false);
+    expect(error.quoteId).toBe(STORY_QUOTE_ID);
+    expect(signatures).toBe(1);
+    expect(r.fake.accepts).toEqual([]);
+    expect(calls(r)).toEqual(['GET /api/users/me', `POST ${QUOTE_PATH}`]);
+  });
+
   test('placeStory: a pack quote uses /packs/:id/quotes', async () => {
     const r = rig();
     const result = await placeStory(r.ctx, { stake: '5', packId: PACK_ID });
@@ -560,12 +601,28 @@ describe('shareStory', () => {
 
     expect(shared).toEqual({
       shareId: STORY_SHARE_ID,
-      url: `${env.siweUri}/stories/s/${STORY_SHARE_ID}`,
+      url: `https://app.xo.test/stories/s/${STORY_SHARE_ID}`,
     });
     expect(calls(r)).toEqual([
       `POST /api/stories/quotes/${STORY_QUOTE_ID}/share`,
     ]);
     expect(r.backend.requests[0]?.authorization).toMatch(/^Bearer xo_sk_/);
     expect(bodies).toHaveLength(1);
+  });
+  test('shareStory: on mainnet the link is on app.xo.market; without an appUrl it is null', async () => {
+    const r = rig();
+    const mainnet = await shareStory(
+      { ...r.ctx, env: production },
+      { quoteId: STORY_QUOTE_ID },
+    );
+    expect(mainnet.url).toBe(
+      `https://app.xo.market/stories/s/${STORY_SHARE_ID}`,
+    );
+    const { appUrl: _none, ...withoutApp } = env;
+    const bare = await shareStory(
+      { ...r.ctx, env: withoutApp },
+      { quoteId: STORY_QUOTE_ID },
+    );
+    expect(bare).toEqual({ shareId: STORY_SHARE_ID, url: null });
   });
 });

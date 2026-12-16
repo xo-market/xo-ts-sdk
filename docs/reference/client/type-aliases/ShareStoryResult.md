@@ -24,5 +24,5 @@ The share id: 10 letters and digits, the same on every call.
 url: string | null;
 ```
 
-The story's page on the XO website, from the environment's web address (`siweUri`), or
-`null` when it has none that makes a link.
+The story's page on the XO website (the environment's `appUrl`, `https://app.xo.market` on
+mainnet), or `null` for an environment without one.
