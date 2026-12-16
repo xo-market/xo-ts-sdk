@@ -20,7 +20,7 @@ import {
 // responses, so a field the backend adds, drops or types differently fails the call.
 //
 // - The public reads (`listPositions` of a wallet, `fetchPublicProfile`, `fetchUserStats`) run
-//   with no credentials: the wallet is a maker found in the reward pools who holds positions,
+//   with no credentials (the profit and loss of a profile included): the wallet is a maker found in the reward pools who holds positions,
 //   the user name a trader of the busiest market.
 // - The reads of the account's own run with ONE secure client of the e2e wallet, which mints a
 //   1-day API key that `close()` revokes. The wallet holds nothing and never trades, so these
@@ -156,6 +156,21 @@ describeLive('Live account reads on mainnet: public reads (strict)', () => {
     if (stats.volume !== null) {
       expect(stats.volume).toMatch(DECIMAL);
     }
+  });
+
+  test('fetchProfilePnl reads the profit and loss of a public profile', async () => {
+    const result = await live('fetchProfilePnl', () =>
+      client.fetchProfilePnl({ username }),
+    );
+    expect(typeof result.hidden).toBe('boolean');
+    if (result.pnl === null) {
+      expect(result.hidden).toBe(true);
+      return;
+    }
+    const total = result.pnl.totals.totalPnl;
+    expect(total === null || DECIMAL.test(total)).toBe(true);
+    expect(Array.isArray(result.pnl.positions)).toBe(true);
+    expect(Number.isNaN(Date.parse(result.pnl.asOf))).toBe(false);
   });
 
   test('an unknown user is a 404 rejection, and an address nobody uses lists nothing', async () => {
@@ -299,6 +314,32 @@ describeSignedIn(
           // 404 for a market or position the account has none in, 403 for one it does not own.
           expect([403, 404]).toContain((failure as XoError).status);
         }
+      });
+
+      await step('fetchAccountPnl', async () => {
+        const pnl = await client.fetchAccountPnl();
+        expect(pnl.positions).toEqual([]);
+        const total = pnl.totals.totalPnl;
+        expect(total === null || DECIMAL.test(total)).toBe(true);
+      });
+
+      await step('fetchTradingSettings and fetchMfaStatus', async () => {
+        const settings = await client.fetchTradingSettings();
+        for (const slippage of Object.values(settings.maxSlippagePercent)) {
+          expect(slippage === null || DECIMAL.test(slippage)).toBe(true);
+        }
+        const mfa = await client.fetchMfaStatus();
+        expect(typeof mfa.enrolled).toBe('boolean');
+        expect(mfa.recoveryCodesRemaining).toBeGreaterThanOrEqual(0);
+      });
+
+      await step('listMyStories and fetchStoryBoosts', async () => {
+        for (const status of ['open', 'settled', 'all'] as const) {
+          const page = await client.listMyStories({ status }).firstPage();
+          expect(page.items).toEqual([]);
+        }
+        const boosts = await client.fetchStoryBoosts();
+        expect(typeof boosts.enabled).toBe('boolean');
       });
 
       await step('listActivity', async () => {

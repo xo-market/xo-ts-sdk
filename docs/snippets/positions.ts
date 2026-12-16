@@ -39,6 +39,14 @@ export async function account(client: SecureClient) {
   );
   // #endregion account-pnl
 
+  // #region settings
+  const settings = await client.fetchTradingSettings();
+  console.log(settings.maxSlippagePercent.predictions ?? 'XO default');
+
+  const mfa = await client.fetchMfaStatus();
+  console.log(mfa.enrolled, mfa.recoveryCodesRemaining);
+  // #endregion settings
+
   // #region activity
   const { items } = await client.listActivity({ pageSize: 5 }).firstPage();
 

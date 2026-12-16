@@ -190,8 +190,9 @@ for await (const event of stream) {
 
 ## Next steps
 
-<!-- cards: chart-line, bolt, rocket, key -->
+<!-- cards: chart-line, bolt, rocket, key, book-open -->
 - **[Read market data](markets.md)**: Markets, prices and order books.
 - **[Stream real-time data](realtime.md)**: Books, trades, orders and positions.
 - **[Place your first order](quickstart.md)**: From a key to a trade in five steps.
 - **[Wallets and authentication](authentication.md)**: Keys, smart wallets and saved credentials.
+- **[Stories](stories.md)**: Browse fixtures, then place and share a bet on several matches.

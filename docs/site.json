@@ -67,6 +67,11 @@
           "source": "positions.md",
           "slug": "positions",
           "description": "Positions, balances, profit and activity. Merge, redeem and transfer."
+        },
+        {
+          "source": "stories.md",
+          "slug": "stories",
+          "description": "Browse fixtures, quote, place and share a bet on several matches."
         }
       ]
     },
