@@ -59,6 +59,23 @@ console.log(
 );
 ```
 
+## Read your trading settings
+
+<!-- snippet: docs/snippets/positions.ts#settings -->
+```ts
+const settings = await client.fetchTradingSettings();
+console.log(settings.maxSlippagePercent.predictions ?? 'XO default');
+
+const mfa = await client.fetchMfaStatus();
+console.log(mfa.enrolled, mfa.recoveryCodesRemaining);
+```
+
+`fetchTradingSettings` reads the most a market order may slip for each family of markets, as XO's
+website sets it. Your own orders do not read it: pass `maxPrice` or `minPrice` to cap one.
+`updateTradingSettings` replaces the settings as a whole, and needs an API key with
+`account:write`. `fetchMfaStatus` says whether withdrawals ask for a code. MFA is set up on XO's
+website only.
+
 ## Read activity
 
 <!-- snippet: docs/snippets/positions.ts#activity -->
