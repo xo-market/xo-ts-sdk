@@ -9,7 +9,8 @@ trading and moving funds. It runs on your server, with Node 22 or later or Bun.
 
 > [!NOTE]
 > Upgrading from 0.5? Deposits and withdrawals changed in 0.6. See
-> [Migrating from 0.5](migrating-from-0.5.md).
+> [Migrating from 0.5](migrating-from-0.5.md). Upgrading from 0.6? Some error codes changed in
+> 0.7. See the [Changelog](changelog.md).
 
 ## Quickstart
 
