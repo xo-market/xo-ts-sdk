@@ -21,15 +21,15 @@
   },
   "dependencies": {
     "@xomarket/client": "workspace:*",
-    "viem": "2.57.14"
+    "viem": "2.58.13"
   },
   "devDependencies": {
     "@mdx-js/mdx": "3.1.1",
     "@types/node": "22.20.5",
     "@types/ws": "8.18.2",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "5.9.3",
     "vitest": "4.1.12",
-    "ws": "8.22.1"
+    "ws": "8.23.2"
   }
 }
