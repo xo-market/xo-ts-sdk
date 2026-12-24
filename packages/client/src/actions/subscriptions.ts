@@ -62,6 +62,14 @@ export type MarketSubscriptionSpec = {
   assetIds?: readonly string[];
   /** Markets, by condition id: the events of every outcome token of each one. */
   markets?: readonly string[];
+  /**
+   * Receive only the level changes of placements and cancels, without the full `book` that
+   * otherwise follows each one. Defaults to false. A `book` still arrives when the
+   * subscription opens and after every reconnect, after every fill, and after the service fell
+   * behind; in between, keep each book from the `price_change` events and their update ids
+   * (see {@link PriceChangeEvent}). Every `market` spec of one call must agree on it.
+   */
+  deltasOnly?: boolean;
 };
 
 /** The `user` topic: the account's orders and trades, on every market. Signed-in clients only. */
@@ -164,6 +172,7 @@ const SCHEMAS = {
           error: 'must be a list of condition ids',
         })
         .optional(),
+      deltasOnly: z.boolean({ error: 'must be true or false' }).optional(),
     })
     .refine(
       (spec) =>
@@ -182,6 +191,8 @@ const SCHEMAS = {
 interface Plan {
   assetIds: Set<TokenId>;
   markets: Set<ConditionId>;
+  /** `deltasOnly` of the market specs: `undefined` until one sets it. */
+  deltasOnly: boolean | undefined;
   user: boolean;
   portfolio: boolean;
   activity: Set<string>;
@@ -207,6 +218,7 @@ function planOf(specs: unknown, signedIn: boolean): Plan {
   const plan: Plan = {
     assetIds: new Set(),
     markets: new Set(),
+    deltasOnly: undefined,
     user: false,
     portfolio: false,
     activity: new Set(),
@@ -235,6 +247,14 @@ function planOf(specs: unknown, signedIn: boolean): Plan {
         for (const id of read.markets ?? []) {
           plan.markets.add(normalizeConditionId(id));
         }
+        const deltasOnly = read.deltasOnly ?? false;
+        if (plan.deltasOnly !== undefined && plan.deltasOnly !== deltasOnly) {
+          throw new UserInputError(
+            `${at}.deltasOnly differs from an earlier market spec: the market specs of one subscribe share one stream, so they must agree on it`,
+            { code: 'invalid_input' },
+          );
+        }
+        plan.deltasOnly = deltasOnly;
         return;
       }
       case 'user':
@@ -263,6 +283,7 @@ function marketSource(ctx: ActionContext, plan: Plan): Source {
   const sub = ctx.realtime.orderbook().marketChannelOf({
     conditionIds: [...markets],
     assetIds: [...assetIds],
+    deltasOnly: plan.deltasOnly ?? false,
   });
   return sourceOf(
     'market',

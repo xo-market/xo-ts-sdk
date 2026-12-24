@@ -43,6 +43,11 @@ export type OrderBook = {
   timestamp: number | null;
   /** A short fingerprint of the book that changes when the book does. */
   hash: string;
+  /**
+   * The market's book version this book was read at, or `null` for a market that never
+   * changed. A streamed `price_change` whose `prevFinalUpdateId` equals it continues this book.
+   */
+  lastUpdateId: number | null;
 };
 
 /** A decimal with at least one non-zero digit. */
@@ -83,5 +88,6 @@ export function toOrderBook(raw: RawOrderBook): OrderBook {
     negRisk: raw.neg_risk,
     timestamp: timestampOf(raw.timestamp),
     hash: raw.hash,
+    lastUpdateId: raw.last_update_id === 0 ? null : raw.last_update_id,
   };
 }

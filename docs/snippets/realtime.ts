@@ -23,6 +23,60 @@ export async function watchBook(client: PublicClient, conditionId: string) {
   // #endregion realtime-book
 }
 
+export async function keepBookFromDeltas(
+  client: PublicClient,
+  assetId: string,
+) {
+  // #region realtime-deltas
+  const handle = await client.subscribe([
+    { topic: 'market', assetIds: [assetId], deltasOnly: true },
+  ]);
+
+  let version: number | null = null;
+  let last: [number | null, number | null] = [null, null];
+
+  for await (const event of handle) {
+    if (event.type === 'book') {
+      if (version !== null && (event.lastUpdateId ?? 0) < version) {
+        continue;
+      }
+      version = event.lastUpdateId;
+      last = [null, null];
+      console.log('book', event.bids.at(-1), event.asks.at(-1));
+    } else if (event.type === 'price_change') {
+      const { firstUpdateId, finalUpdateId, prevFinalUpdateId } = event;
+      const sameChange =
+        firstUpdateId !== null &&
+        firstUpdateId === last[0] &&
+        finalUpdateId === last[1];
+      if (
+        !sameChange &&
+        version !== null &&
+        finalUpdateId !== null &&
+        finalUpdateId <= version
+      ) {
+        continue;
+      }
+      const follows =
+        sameChange ||
+        (firstUpdateId !== null &&
+          (prevFinalUpdateId === version || prevFinalUpdateId === null));
+      if (!follows) {
+        const [book] = await client.fetchOrderBooks({ assetIds: [assetId] });
+        version = book?.lastUpdateId ?? null;
+        last = [null, null];
+        continue;
+      }
+      version = finalUpdateId;
+      last = [firstUpdateId, finalUpdateId];
+      for (const change of event.priceChanges) {
+        console.log(change.side, change.price, change.size);
+      }
+    }
+  }
+  // #endregion realtime-deltas
+}
+
 export async function watchOrders(client: SecureClient) {
   // #region realtime-orders
   const handle = await client.subscribe([{ topic: 'user' }]);
