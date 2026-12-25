@@ -144,6 +144,15 @@ export interface MarketChannelOptions {
    * condition ids and nothing is looked up.
    */
   initialDump?: boolean;
+  /**
+   * Receive only the level changes of placements and cancels, without the two full `book`
+   * events that otherwise follow each one (the gateway's `snapshots: "on_subscribe"`).
+   * Defaults to false. `book` events still arrive on subscribe (with `initialDump`), after
+   * every fill and after a broadcast lag, and `price_change` events carry only the subscribed
+   * outcomes' entries, without `hash`, merged per market when several are queued. Keep the
+   * books from the update ids: see {@link PriceChangeEvent}.
+   */
+  deltasOnly?: boolean;
 }
 
 /** The options of {@link OrderbookRealtime.userChannel}. */
@@ -215,6 +224,8 @@ interface ChannelConfig<E> {
   allMarkets: boolean;
   initialDump: boolean;
   customFeatures: boolean;
+  /** Market channel only: send `snapshots: "on_subscribe"` on every connect. */
+  deltasOnly: boolean;
   parse: (text: string, strict: boolean) => FrameResult<E>;
 }
 
@@ -480,6 +491,9 @@ class Channel<E extends { type: string }> {
           assets_ids: [...conn.entries.values()].flatMap((entry) => entry.ids),
           initial_dump: this.config.initialDump,
           custom_feature_enabled: this.config.customFeatures,
+          // Only when asked: the mode lasts for the connection, and later subscribe frames,
+          // which leave the field out, keep it.
+          ...(this.config.deltasOnly ? { snapshots: 'on_subscribe' } : {}),
         }),
         true,
       );
@@ -898,13 +912,18 @@ function marketOf(event: { type: string }): string | undefined {
  *
  * **WARNING.** After a drop, the SDK reconnects and re-sends the same subscriptions, then
  * emits `'reconnected'` once the gateway confirms them (its `subscribed` answer, or 5 s after
- * the frame went out without one). Nothing that happened while the socket was down is replayed, and the
- * gateway has no sequence numbers. Treat `'reconnected'` as "my state is stale" and resync from
- * REST:
+ * the frame went out without one). Nothing that happened while the socket was down is replayed.
+ * Treat `'reconnected'` as "my state is stale" and resync from REST:
  * - {@link OrderbookRealtime.resyncMyOrders}: the trader's open orders (`getOpenOrders`);
  * - {@link OrderbookRealtime.resyncBooks}: books by token id (`getBooks`). With
  *   `initialDump` (the default) the market channel also gets a fresh `book` per token after
  *   every reconnect.
+ *
+ * Within one connection, `book` (`last_update_id`) and `price_change` (`first_update_id`,
+ * `final_update_id`, `prev_final_update_id`) carry the market's book version, so a gap shows:
+ * a `price_change` whose `prev_final_update_id` is past the version your book is at, or whose
+ * ids are all `0`, cannot be applied, and the book needs a resync. With `deltasOnly` the
+ * stream sends no `book` after a placement or cancel, so this check is how a book stays right.
  *
  * Resync on these `'error'` codes as well, which also mean events were lost:
  * `'ws_events_dropped'` (the gateway fell behind), `'subscription_overflow'` (your consumer
@@ -1076,6 +1095,7 @@ export class OrderbookRealtime {
       'conditionIds',
       'customFeatures',
       'initialDump',
+      'deltasOnly',
     ]);
     const ids = readIds(o.conditionIds, 'conditionIds');
     const channel = new Channel<MarketChannelEvent>(this.shared, {
@@ -1083,6 +1103,7 @@ export class OrderbookRealtime {
       allMarkets: false,
       initialDump: readFlag(o.initialDump, 'initialDump', true),
       customFeatures: readFlag(o.customFeatures, 'customFeatures', false),
+      deltasOnly: readFlag(o.deltasOnly, 'deltasOnly', false),
       parse: parseMarketFrame,
     });
     this.channels.set(channel.sub, channel);
@@ -1101,12 +1122,14 @@ export class OrderbookRealtime {
   marketChannelOf(o: {
     conditionIds: readonly ConditionId[];
     assetIds: readonly TokenId[];
+    deltasOnly: boolean;
   }): Subscription<MarketChannelEvent> {
     const channel = new Channel<MarketChannelEvent>(this.shared, {
       kind: 'market',
       allMarkets: false,
       initialDump: true,
       customFeatures: false,
+      deltasOnly: o.deltasOnly,
       parse: parseMarketFrame,
     });
     // The tokens first: they need no lookup, so they connect at once.
@@ -1187,6 +1210,7 @@ export class OrderbookRealtime {
       allMarkets: ids === undefined,
       initialDump: false,
       customFeatures: false,
+      deltasOnly: false,
       parse: parseUserFrame,
     });
     this.channels.set(channel.sub, channel);

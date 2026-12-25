@@ -138,8 +138,10 @@ export interface SubscriptionHandle<E> extends AsyncIterable<E> {
 /**
  * `book`: the whole order book of one outcome token. One comes for each token when the
  * subscription opens and after every reconnect, and another after every placement, cancel and
- * fill in the market, so a book kept from these events heals itself on the next one. Replace
- * what you hold with each one.
+ * fill in the market, so a book kept from these events heals itself on the next one. With
+ * `deltasOnly`, after every fill and after the service fell behind instead of after every
+ * placement and cancel. Replace what you hold with each one, unless its `lastUpdateId` is
+ * lower than the version your book is at: then it is older than your book, skip it.
  *
  * Both sides are listed with the best price last, as in `fetchOrderBook`: the best bid is
  * `bids.at(-1)` and the best ask is `asks.at(-1)`.
@@ -159,6 +161,12 @@ export type MarketBookEvent = {
   asks: PriceLevel[];
   /** A short fingerprint of the book that changes when the book does. */
   hash: string;
+  /**
+   * The market's book version this book was read at, or `null` when it has none (a market
+   * that never changed, or a service that does not send it). A {@link PriceChangeEvent} whose
+   * `prevFinalUpdateId` equals it continues this book.
+   */
+  lastUpdateId: number | null;
   /** When the book was read, in Unix milliseconds. */
   timestamp: number;
 };
@@ -173,8 +181,8 @@ export type PriceChange = {
   size: DecimalString;
   /** The side of the book the level is on. */
   side: OrderSide;
-  /** The fingerprint of the token's book after the change. */
-  hash: string;
+  /** A fingerprint of the change. `null` with `deltasOnly`, which does not send it. */
+  hash: string | null;
   /** The best bid after the change. `null` when there is none. */
   bestBid: DecimalString | null;
   /** The best ask after the change. `null` when there is none. */
@@ -183,7 +191,20 @@ export type PriceChange = {
 
 /**
  * `price_change`: price levels of a market changed after a placement or a cancel, one entry per
- * level. With `assetIds`, only the entries of those tokens are kept.
+ * level. With `assetIds`, only the entries of those tokens are kept. With `deltasOnly`, the
+ * changes already queued for one market can arrive in one event: apply its entries in order.
+ *
+ * The update ids place the change on the market's book versions (one counter for both
+ * outcomes). For each book you hold, at version `v` (the `lastUpdateId` of its last `book`,
+ * then the `finalUpdateId` of the last change you applied), check in this order:
+ * 1. the same `firstUpdateId` and `finalUpdateId` as the last change you applied: apply it
+ *    too (one placement or cancel can send several events with the same ids);
+ * 2. `finalUpdateId <= v`: the book already has it, skip it;
+ * 3. `prevFinalUpdateId === v`, or `prevFinalUpdateId === null` with a `firstUpdateId` (the
+ *    market's first change): apply it, and the book is at `finalUpdateId`;
+ * 4. otherwise (a later `prevFinalUpdateId`, ids that are all `null`, or no version held) a
+ *    change was missed: read the book again with `fetchOrderBook`, whose `lastUpdateId` is
+ *    the new `v`.
  */
 export type PriceChangeEvent = {
   /** `'market'`. */
@@ -194,6 +215,12 @@ export type PriceChangeEvent = {
   market: ConditionId;
   /** The levels that changed. */
   priceChanges: PriceChange[];
+  /** The first book version of the change; `null` when it has none. */
+  firstUpdateId: number | null;
+  /** The book version after the change; `null` when it has none. */
+  finalUpdateId: number | null;
+  /** The book version just before it; `null` when it has none. */
+  prevFinalUpdateId: number | null;
   /** When the change happened, in Unix milliseconds. */
   timestamp: number;
 };
@@ -428,6 +455,11 @@ const levelOf = (level: RawBookLevel): PriceLevel => ({
   size: level.size,
 });
 
+/** A book version as the service sends it, where `0` and a missing field mean none. */
+function versionOrNull(value: number | undefined): number | null {
+  return value === undefined || value === 0 ? null : value;
+}
+
 /**
  * Maps a `book` event of the market channel. The source lists the best level of each side
  * first; the model lists it last, so the lists are reversed.
@@ -443,6 +475,7 @@ export function toMarketBookEvent(raw: RawBookEvent): MarketBookEvent {
     bids: raw.bids.map(levelOf).reverse(),
     asks: raw.asks.map(levelOf).reverse(),
     hash: raw.hash,
+    lastUpdateId: versionOrNull(raw.last_update_id),
     timestamp: raw.timestamp,
   };
 }
@@ -464,7 +497,7 @@ export function toPriceChangeEvent(
         price: change.price,
         size: change.size,
         side: change.side as OrderSide,
-        hash: change.hash,
+        hash: change.hash ?? null,
         bestBid: priceOrNull(change.best_bid),
         bestAsk: priceOrNull(change.best_ask),
       }),
@@ -478,6 +511,9 @@ export function toPriceChangeEvent(
     type: 'price_change',
     market: conditionIdOf(raw.market),
     priceChanges,
+    firstUpdateId: versionOrNull(raw.first_update_id),
+    finalUpdateId: versionOrNull(raw.final_update_id),
+    prevFinalUpdateId: versionOrNull(raw.prev_final_update_id),
     timestamp: raw.timestamp,
   };
 }

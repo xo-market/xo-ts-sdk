@@ -111,6 +111,7 @@ describe('fetchOrderBook', () => {
       negRisk: false,
       timestamp: 1_800_000_123_456,
       hash: 'ab12cd34',
+      lastUpdateId: 42,
     });
     expect(wireStyleKeys(book)).toEqual([]);
   });

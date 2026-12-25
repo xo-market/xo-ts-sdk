@@ -459,6 +459,7 @@ describe('one handle for every topic', () => {
         { price: '0.560', size: '80.123456' },
       ],
       hash: 'ab12cd',
+      lastUpdateId: null,
       timestamp: 1_800_000_000_123,
     });
     expect(book).not.toHaveProperty('asset_id');
@@ -478,6 +479,9 @@ describe('one handle for every topic', () => {
           bestAsk: '0.56',
         },
       ],
+      firstUpdateId: null,
+      finalUpdateId: null,
+      prevFinalUpdateId: null,
       timestamp: 1_800_000_000_123,
     });
     expect(log.events.find((e) => e.type === 'last_trade_price')).toEqual({
@@ -570,6 +574,67 @@ describe('one handle for every topic', () => {
     const change = log.events[1];
     expect(change?.type === 'price_change' && change.priceChanges).toHaveLength(
       2,
+    );
+  });
+
+  test('deltasOnly asks for deltas only, and the update ids and a missing hash come through', async () => {
+    const r = await rig({ signedIn: false });
+    const log = watch(
+      await subscribe(r.ctx, [
+        { topic: 'market', markets: [CONDITION_A], deltasOnly: true },
+      ]),
+    );
+    const [market] = await acceptAll(r.server, 1);
+    expect(await firstFrame(market as ServerConnection)).toEqual({
+      type: 'market',
+      assets_ids: [TOKEN_YES, TOKEN_NO],
+      initial_dump: true,
+      custom_feature_enabled: false,
+      snapshots: 'on_subscribe',
+    });
+    market?.send(JSON.stringify({ ...bookFrame(), last_update_id: 41 }));
+    market?.send(
+      JSON.stringify({
+        event_type: 'price_change',
+        market: CONDITION_A,
+        price_changes: [
+          {
+            asset_id: TOKEN_YES,
+            price: '0.55',
+            size: '100',
+            side: 'BUY',
+            best_bid: '0.55',
+            best_ask: '0.56',
+          },
+        ],
+        timestamp: MS,
+        first_update_id: 42,
+        final_update_id: 43,
+        prev_final_update_id: 41,
+      }),
+    );
+    await waitUntil(() => log.events.length === 2, 'the events');
+    expect(log.errors).toEqual([]);
+    expect(log.events[0]).toMatchObject({ type: 'book', lastUpdateId: 41 });
+    expect(log.events[1]).toMatchObject({
+      type: 'price_change',
+      priceChanges: [{ assetId: TOKEN_YES, hash: null }],
+      firstUpdateId: 42,
+      finalUpdateId: 43,
+      prevFinalUpdateId: 41,
+    });
+  });
+
+  test('without deltasOnly the subscribe frame has no snapshots field', async () => {
+    const r = await rig({ signedIn: false });
+    watch(
+      await subscribe(r.ctx, [
+        { topic: 'market', assetIds: [TOKEN_YES], deltasOnly: false },
+      ]),
+    );
+    const [market] = await acceptAll(r.server, 1);
+    expect(await firstFrame(market as ServerConnection)).not.toHaveProperty(
+      'snapshots',
     );
   });
 
@@ -989,6 +1054,19 @@ describe('what subscribe refuses, before anything connects', () => {
       'an unknown key',
       [{ topic: 'market', assetIds: [TOKEN_YES], channel: 'x' }],
       'unknown key "channel"',
+    ],
+    [
+      'deltasOnly that is not a boolean',
+      [{ topic: 'market', assetIds: [TOKEN_YES], deltasOnly: 'yes' }],
+      'deltasOnly',
+    ],
+    [
+      'market specs that disagree on deltasOnly',
+      [
+        { topic: 'market', assetIds: [TOKEN_YES], deltasOnly: true },
+        { topic: 'market', assetIds: [TOKEN_NO] },
+      ],
+      'specs[1].deltasOnly differs',
     ],
     [
       'a market id that is not one',

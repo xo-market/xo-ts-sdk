@@ -33,6 +33,74 @@ of one token, best price last, so replace your copy with each one.
 An open stream keeps your process running after you leave the loop.
 `client.closeSubscriptions()` closes every stream.
 
+## Stream only the changes
+
+By default, every placement or cancel sends a `price_change` and then a full `book` of each
+outcome. Market makers and other high-volume readers can ask for the changes alone with
+`deltasOnly: true`:
+
+<!-- snippet: docs/snippets/realtime.ts#realtime-deltas -->
+```ts
+const handle = await client.subscribe([
+  { topic: 'market', assetIds: [assetId], deltasOnly: true },
+]);
+
+let version: number | null = null;
+let last: [number | null, number | null] = [null, null];
+
+for await (const event of handle) {
+  if (event.type === 'book') {
+    if (version !== null && (event.lastUpdateId ?? 0) < version) {
+      continue;
+    }
+    version = event.lastUpdateId;
+    last = [null, null];
+    console.log('book', event.bids.at(-1), event.asks.at(-1));
+  } else if (event.type === 'price_change') {
+    const { firstUpdateId, finalUpdateId, prevFinalUpdateId } = event;
+    const sameChange =
+      firstUpdateId !== null &&
+      firstUpdateId === last[0] &&
+      finalUpdateId === last[1];
+    if (
+      !sameChange &&
+      version !== null &&
+      finalUpdateId !== null &&
+      finalUpdateId <= version
+    ) {
+      continue;
+    }
+    const follows =
+      sameChange ||
+      (firstUpdateId !== null &&
+        (prevFinalUpdateId === version || prevFinalUpdateId === null));
+    if (!follows) {
+      const [book] = await client.fetchOrderBooks({ assetIds: [assetId] });
+      version = book?.lastUpdateId ?? null;
+      last = [null, null];
+      continue;
+    }
+    version = finalUpdateId;
+    last = [firstUpdateId, finalUpdateId];
+    for (const change of event.priceChanges) {
+      console.log(change.side, change.price, change.size);
+    }
+  }
+}
+```
+
+A `book` still comes when the stream opens, after every reconnect, after every fill and after
+the service fell behind; in between, you keep the book from the `price_change` events. Each
+one carries the book versions it moves the market from and to (`prevFinalUpdateId`,
+`firstUpdateId`, `finalUpdateId`), and each `book` the version it was read at
+(`lastUpdateId`), so a missed change shows: read the book again when a change does not follow
+the version you hold. The changes of one market that were waiting for you arrive in one event;
+apply its entries in order. With `assetIds`, only the entries of those tokens are sent, and
+`hash` is `null`.
+
+Every `market` spec of one `subscribe` call shares one stream, so they must agree on
+`deltasOnly`.
+
 ## Stream your orders and fills
 
 <!-- snippet: docs/snippets/realtime.ts#realtime-orders -->
