@@ -478,6 +478,56 @@ function pulseIdOf(key: string): number | undefined {
   return [3, 4, 5].find((id) => conditionIdOf(id) === key);
 }
 
+// The pulse series: BTC every 5 minutes, and ETH every 15 minutes, which has no round yet. The
+// BTC rounds start every 5 minutes from PULSE_FIRST_START; the last one is still to come.
+export const PULSE_SERIES_SLUG = 'btc-updown-5m';
+export const PULSE_IDLE_SERIES_SLUG = 'eth-updown-15m';
+export const PULSE_FEED = 'crypto.btc.usd';
+const PULSE_FIRST_START = Date.parse('2026-10-17T23:35:00.000Z');
+const PULSE_WINDOW_MS = 300_000;
+/** The BTC rounds: five resolved, one running at 2026-10-18T00:00:00Z, and one to come. */
+export const PULSE_ROUND_COUNT = 7;
+const PULSE_LIVE_INDEX = 5;
+export const pulseRoundSlugOf = (index: number): string =>
+  `${PULSE_SERIES_SLUG}-${(PULSE_FIRST_START + index * PULSE_WINDOW_MS) / 1000}`;
+
+/** A round as every pulse route writes it, oldest first by `index`. */
+export function pulseRoundFixture(index: number): Record<string, unknown> {
+  const start = PULSE_FIRST_START + index * PULSE_WINDOW_MS;
+  const over = index < PULSE_LIVE_INDEX;
+  const created = index <= PULSE_LIVE_INDEX;
+  return {
+    slug: pulseRoundSlugOf(index),
+    conditionId: created ? conditionIdOf(100 + index) : null,
+    status: over
+      ? 'resolved'
+      : index === PULSE_LIVE_INDEX
+        ? 'active'
+        : 'scheduled',
+    startsAt: new Date(start).toISOString(),
+    endsAt: new Date(start + PULSE_WINDOW_MS).toISOString(),
+    priceToBeat: created ? `${49_629 + index}.451367690740432896` : null,
+    closingPrice: over ? `${49_630 + index}.451367690740432896` : null,
+    winner: over ? (index % 2 === 0 ? 'up' : 'down') : null,
+    tokens: created ? { up: `${1000 + index}`, down: `${2000 + index}` } : null,
+  };
+}
+
+function pulseSeriesInfoFixture(slug: string): Record<string, unknown> {
+  const btc = slug === PULSE_SERIES_SLUG;
+  return {
+    slug,
+    marketConfigId: btc ? 7 : 8,
+    asset: btc ? 'BTC' : 'ETH',
+    windowLabel: btc ? '5m' : '15m',
+    intervalSeconds: btc ? 300 : 900,
+    feedId: btc ? PULSE_FEED : 'crypto.eth.usd',
+    priceMethod: 'twap_60s',
+    categoryId: btc ? 24 : null,
+    imageUrl: btc ? 'https://images.example.com/btc.webp' : null,
+  };
+}
+
 const CATEGORIES = [
   { id: 1, name: 'Sports' },
   { id: 2, name: 'Politics' },
@@ -592,6 +642,8 @@ const PULSE_KEYS = [
   'sortBy',
   'sortOrder',
 ];
+const PULSE_ROUND_KEYS = ['series', 'status', 'from', 'to', 'limit'];
+const PULSE_POINT_KEYS = ['feedIds', 'method', 'from'];
 const CATEGORY_KEYS = [
   'sortBy',
   'sort',
@@ -1338,6 +1390,131 @@ export function installBackendData(
             hasNextPage: page < totalPages,
             hasPreviousPage: page > 1,
           },
+        };
+      }),
+    ),
+
+    // Pulse series: the board, one series, its rounds and the prices of its feed
+    http.get(
+      `${BASE}/pulse/board`,
+      route(() => ({
+        series: [
+          {
+            ...pulseSeriesInfoFixture(PULSE_SERIES_SLUG),
+            live: pulseRoundFixture(PULSE_LIVE_INDEX),
+            previous: pulseRoundFixture(PULSE_LIVE_INDEX - 1),
+          },
+          {
+            ...pulseSeriesInfoFixture(PULSE_IDLE_SERIES_SLUG),
+            live: null,
+            previous: null,
+          },
+        ],
+      })),
+    ),
+
+    http.get(
+      `${BASE}/pulse/series/:slug`,
+      route(({ request, params }) => {
+        if (params.slug !== PULSE_SERIES_SLUG) {
+          return notFound(request.path, 'Pulse series not found');
+        }
+        return {
+          kind: 'pulse',
+          ...pulseSeriesInfoFixture(PULSE_SERIES_SLUG),
+          name: 'BTC Up or Down 5m',
+          status: 'active',
+          past: [4, 3, 2, 1, 0].map(pulseRoundFixture),
+          live: pulseRoundFixture(PULSE_LIVE_INDEX),
+          upcoming: [pulseRoundFixture(PULSE_LIVE_INDEX + 1)],
+        };
+      }),
+    ),
+
+    http.get(
+      `${BASE}/pulse/events/slug/:slug`,
+      route(({ request, params }) => {
+        const index = Array.from(
+          { length: PULSE_ROUND_COUNT },
+          (_, i) => i,
+        ).find((i) => pulseRoundSlugOf(i) === params.slug);
+        if (index === undefined) {
+          return notFound(request.path, 'Pulse round not found');
+        }
+        return {
+          kind: 'pulse',
+          seriesSlug: PULSE_SERIES_SLUG,
+          series: pulseSeriesInfoFixture(PULSE_SERIES_SLUG),
+          round: pulseRoundFixture(index),
+        };
+      }),
+    ),
+
+    // `from` is inclusive and `to` is not; an empty range and one over 31 days are refused.
+    http.get(
+      `${BASE}/pulse/events`,
+      route(({ request }) => {
+        const { query, path } = request;
+        const problem = queryProblem(path, query, PULSE_ROUND_KEYS);
+        if (problem) return problem;
+        if (query.series !== PULSE_SERIES_SLUG) {
+          return notFound(path, 'Pulse series not found');
+        }
+        const to = query.to === undefined ? Infinity : Date.parse(query.to);
+        const from = query.from === undefined ? 0 : Date.parse(query.from);
+        if (from >= to) return badRequest(path, 'from must be before to');
+        if (to !== Infinity && to - from > 31 * 86_400_000) {
+          return badRequest(path, 'from and to can be at most 31 days apart');
+        }
+        const statuses = query.status?.split(',');
+        const rounds = Array.from({ length: PULSE_ROUND_COUNT }, (_, i) =>
+          pulseRoundFixture(PULSE_ROUND_COUNT - 1 - i),
+        ).filter((round) => {
+          const start = Date.parse(round.startsAt as string);
+          return (
+            start >= from &&
+            start < to &&
+            (statuses === undefined ||
+              statuses.includes(round.status as string))
+          );
+        });
+        return {
+          kind: 'pulse',
+          seriesSlug: PULSE_SERIES_SLUG,
+          rounds: rounds.slice(0, Number(query.limit ?? 50)),
+        };
+      }),
+    ),
+
+    // A feed that does not exist has null points; the others still come.
+    http.get(
+      `${BASE}/pulse/feeds/points`,
+      route(({ request }) => {
+        const { query, path } = request;
+        const problem = queryProblem(path, query, PULSE_POINT_KEYS);
+        if (problem) return problem;
+        const method = query.method ?? 'spot';
+        if (method !== 'spot' && method !== 'twap_60s') {
+          return badRequest(
+            path,
+            'method must be one of the following values: spot, twap_60s',
+          );
+        }
+        return {
+          feeds: (query.feedIds ?? '').split(',').map((feedId) => ({
+            feedId,
+            method,
+            points:
+              feedId === PULSE_FEED
+                ? [
+                    {
+                      ts: '2026-10-18T00:00:00.000Z',
+                      value: '49634.451367690740432896',
+                    },
+                    { ts: '2026-10-18T00:00:01.000Z', value: '49635.5' },
+                  ]
+                : null,
+          })),
         };
       }),
     ),

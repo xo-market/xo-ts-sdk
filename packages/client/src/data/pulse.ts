@@ -11,15 +11,32 @@ import type { DataDeps } from './internal';
 import { paged, singlePage } from './pages';
 import {
   PULSE_MAX_PAGE,
+  type PulseFeedPointsParams,
   type PulseListParams,
+  type PulseRoundsParams,
+  pulseFeedPointsQuery,
   pulseKeySegment,
   pulseListQuery,
+  pulseRoundsQuery,
+  slugSegment,
 } from './params';
+import {
+  PulseBoardSchema,
+  type PulseBoardSeries,
+  type PulseEvent,
+  PulseEventSchema,
+  type PulseEvents,
+  PulseEventsSchema,
+  type PulseFeedPoints,
+  PulseFeedPointsSchema,
+  type PulseSeries,
+  PulseSeriesSchema,
+} from './pulseSchemas';
 
 /** The most keys one batch call takes: an SDK guard, the backend has no limit. */
 const MAX_BATCH = 100;
 
-/** The pulse markets (recurring TWAP markets), proxied from the perpetual-markets service. */
+/** The pulse markets (short, recurring markets on a price), their series and their rounds. */
 export class PulseApi {
   /** @internal Made by `DataClient`, which owns the transport and the session. */
   constructor(private readonly deps: DataDeps) {}
@@ -100,5 +117,76 @@ export class PulseApi {
       params: { address: pulseKeySegment(address) },
       call,
     });
+  }
+
+  /** Every running series with its live round and the one before (`GET /pulse/board`). */
+  async board(call?: CallOptions): Promise<PulseBoardSeries[]> {
+    const { series } = await this.deps.get('pulse.board', PulseBoardSchema, {
+      call,
+    });
+    return series;
+  }
+
+  /**
+   * One series with its recent, live and next rounds (`GET /pulse/series/:slug`).
+   *
+   * @throws {RequestRejectedError} Status 404, when there is no such series.
+   */
+  async series(slug: string, call?: CallOptions): Promise<PulseSeries> {
+    return this.deps.get('pulse.series', PulseSeriesSchema, {
+      params: { slug: slugSegment(slug) },
+      call,
+    });
+  }
+
+  /**
+   * One answer of the rounds of a series in a time range, newest first (`GET /pulse/events`).
+   * The route has no cursor: for the rounds before these, ask again with the last `startsAt`
+   * as `to`.
+   *
+   * @throws {UserInputError} For an unknown param or a bad value (`limit` is 1 to 200).
+   * @throws {RequestRejectedError} Status 404, when there is no such series; status 400, for a
+   *   range that is empty or longer than 31 days.
+   */
+  async rounds(
+    params: PulseRoundsParams,
+    call?: CallOptions,
+  ): Promise<PulseEvents> {
+    return this.deps.get('pulse.rounds', PulseEventsSchema, {
+      query: pulseRoundsQuery(params),
+      call,
+    });
+  }
+
+  /**
+   * One round with its series (`GET /pulse/events/slug/:slug`). A round that is still to come is
+   * answered as `scheduled`, even before it exists.
+   *
+   * @throws {RequestRejectedError} Status 404, when there is no such round.
+   */
+  async round(slug: string, call?: CallOptions): Promise<PulseEvent> {
+    return this.deps.get('pulse.round', PulseEventSchema, {
+      params: { slug: slugSegment(slug) },
+      call,
+    });
+  }
+
+  /**
+   * The recent prices of up to 20 feeds, in the order asked for (`GET /pulse/feeds/points`).
+   *
+   * @throws {UserInputError} For an unknown param or a bad value.
+   * @throws {RequestRejectedError} Status 400, for a method that does not exist or a `from` too
+   *   far back.
+   */
+  async feedPoints(
+    params: PulseFeedPointsParams,
+    call?: CallOptions,
+  ): Promise<PulseFeedPoints[]> {
+    const { feeds } = await this.deps.get(
+      'pulse.feedPoints',
+      PulseFeedPointsSchema,
+      { query: pulseFeedPointsQuery(params), call },
+    );
+    return feeds;
   }
 }

@@ -82,6 +82,13 @@ import {
   FetchUserStatsError,
 } from '../../src/actions/profiles';
 import {
+  FetchPulseBoardError,
+  FetchPulsePricesError,
+  FetchPulseRoundError,
+  FetchPulseSeriesError,
+  ListPulseRoundsError,
+} from '../../src/actions/pulse';
+import {
   FetchMarketRewardsEpochError,
   FetchMarketRewardsError,
   FetchRewardGroupError,
@@ -149,6 +156,10 @@ const FETCH: Array<[string, Guard]> = [
   ['FetchSeriesError', FetchSeriesError],
   ['FetchCollateralTokensError', FetchCollateralTokensError],
   ['FetchPulseStatsError', FetchPulseStatsError],
+  ['FetchPulseBoardError', FetchPulseBoardError],
+  ['FetchPulseSeriesError', FetchPulseSeriesError],
+  ['FetchPulseRoundError', FetchPulseRoundError],
+  ['FetchPulsePricesError', FetchPulsePricesError],
   ['FetchPublicProfileError', FetchPublicProfileError],
   ['FetchOrderBookError', FetchOrderBookError],
   ['FetchOrderBooksError', FetchOrderBooksError],
@@ -180,6 +191,7 @@ const UNCAPPED_LISTS: Array<[string, Guard]> = [
   ['ListSeriesError', ListSeriesError],
   ['ListCategoriesError', ListCategoriesError],
   ['ListSubcategoriesError', ListSubcategoriesError],
+  ['ListPulseRoundsError', ListPulseRoundsError],
   ['ListPriceHistoryError', ListPriceHistoryError],
   ['ListRewardPoolsError', ListRewardPoolsError],
   ['ListRewardGroupsError', ListRewardGroupsError],

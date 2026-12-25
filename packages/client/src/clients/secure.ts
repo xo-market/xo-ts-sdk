@@ -1847,6 +1847,7 @@ const IMMEDIATE: Readonly<Record<ImmediateName<typeof allActions>, true>> = {
   listCategories: true,
   listSubcategories: true,
   listPulseMarkets: true,
+  listPulseRounds: true,
   listPriceHistory: true,
   listTrades: true,
   listRewardPools: true,

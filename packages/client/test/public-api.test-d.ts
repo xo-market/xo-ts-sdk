@@ -342,6 +342,21 @@ describe('PublicClient is pinned to the actions it binds', () => {
     expectTypeOf<PublicClient['fetchPulseStats']>().toEqualTypeOf<
       BoundAction<Actions['fetchPulseStats']>
     >();
+    expectTypeOf<PublicClient['fetchPulseBoard']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulseBoard']>
+    >();
+    expectTypeOf<PublicClient['fetchPulseSeries']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulseSeries']>
+    >();
+    expectTypeOf<PublicClient['fetchPulseRound']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulseRound']>
+    >();
+    expectTypeOf<PublicClient['listPulseRounds']>().toEqualTypeOf<
+      BoundAction<Actions['listPulseRounds']>
+    >();
+    expectTypeOf<PublicClient['fetchPulsePrices']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulsePrices']>
+    >();
     expectTypeOf<PublicClient['fetchPublicProfile']>().toEqualTypeOf<
       BoundAction<Actions['fetchPublicProfile']>
     >();

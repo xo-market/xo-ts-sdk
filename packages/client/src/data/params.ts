@@ -798,6 +798,60 @@ export function pulseListQuery(input: unknown): Query {
   return closedQuery('pulse.list', input, PULSE_LIST_SPEC);
 }
 
+/** The most rounds one page of `GET /pulse/events` holds. */
+export const PULSE_ROUNDS_MAX = 200;
+
+/** The query of `GET /pulse/events`. */
+export interface PulseRoundsParams {
+  /** The slug of the series. The backend requires it. */
+  series: string;
+  /** One or more of `scheduled`, `active`, `closed`, `resolved`, `delayed` and `voided`. */
+  status?: string | readonly string[];
+  /** Rounds that start at or after this time. The backend's default is a day before `to`, or before now. */
+  from?: Date | string;
+  /** Rounds that start before this time, at most 31 days after `from`. The backend's default is a day from now. */
+  to?: Date | string;
+  /** 1 to 200; the backend's default is 50. */
+  limit?: number;
+}
+
+export const PULSE_ROUNDS_SPEC = {
+  series: field.str(),
+  status: field.list(field.str()),
+  from: field.dateTime(),
+  to: field.dateTime(),
+  limit: field.int(1, PULSE_ROUNDS_MAX),
+} satisfies Record<keyof PulseRoundsParams, Field>;
+
+/** `GET /pulse/events`. */
+export function pulseRoundsQuery(input: unknown): Query {
+  return closedQuery('pulse.rounds', input, PULSE_ROUNDS_SPEC);
+}
+
+/** The most feeds one call of `GET /pulse/feeds/points` takes. */
+export const PULSE_FEEDS_MAX = 20;
+
+/** The query of `GET /pulse/feeds/points`. */
+export interface PulseFeedPointsParams {
+  /** 1 to 20 feed ids. */
+  feedIds: readonly string[];
+  /** `spot` (the backend's default) or `twap_60s`. */
+  method?: string;
+  /** The first time to read. The backend's default is 90 seconds ago. */
+  from?: Date | string;
+}
+
+export const PULSE_FEED_POINTS_SPEC = {
+  feedIds: field.list(field.str(), { max: PULSE_FEEDS_MAX }),
+  method: field.str(),
+  from: field.dateTime(),
+} satisfies Record<keyof PulseFeedPointsParams, Field>;
+
+/** `GET /pulse/feeds/points`. */
+export function pulseFeedPointsQuery(input: unknown): Query {
+  return closedQuery('pulse.feedPoints', input, PULSE_FEED_POINTS_SPEC);
+}
+
 // ---------------------------------------------------------------------------
 // Taxonomy
 // ---------------------------------------------------------------------------

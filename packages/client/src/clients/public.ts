@@ -43,6 +43,13 @@ import * as markets from '../actions/markets';
 import type { UsernameRequest } from '../actions/profiles';
 import * as profiles from '../actions/profiles';
 import type {
+  FetchPulsePricesRequest,
+  FetchPulseRoundRequest,
+  FetchPulseSeriesRequest,
+  ListPulseRoundsRequest,
+} from '../actions/pulse';
+import * as pulse from '../actions/pulse';
+import type {
   FetchMarketRewardsEpochRequest,
   FetchMarketRewardsRequest,
   FetchRewardGroupRequest,
@@ -103,7 +110,15 @@ import type {
   PricesBySide,
 } from '../models/marketData';
 import type { OrderBook } from '../models/orderBook';
-import type { PulseMarket, PulseStats } from '../models/pulse';
+import type {
+  PulseBoardSeries,
+  PulseFeedPrices,
+  PulseMarket,
+  PulseRound,
+  PulseRoundDetails,
+  PulseSeries,
+  PulseStats,
+} from '../models/pulse';
 import type { SubscriptionHandle } from '../models/realtime';
 import type {
   MarketRewardsDetails,
@@ -187,6 +202,11 @@ export const publicActions = {
   fetchCollateralTokens: catalog.fetchCollateralTokens,
   listPulseMarkets: catalog.listPulseMarkets,
   fetchPulseStats: catalog.fetchPulseStats,
+  fetchPulseBoard: pulse.fetchPulseBoard,
+  fetchPulseSeries: pulse.fetchPulseSeries,
+  fetchPulseRound: pulse.fetchPulseRound,
+  listPulseRounds: pulse.listPulseRounds,
+  fetchPulsePrices: pulse.fetchPulsePrices,
   fetchPublicProfile: profiles.fetchPublicProfile,
   fetchUserStats: profiles.fetchUserStats,
   fetchProfilePnl: account.fetchProfilePnl,
@@ -600,7 +620,8 @@ export interface PublicClient {
    * Lists the rounds of the pulse markets, newest first, a page at a time. Only the rounds that
    * trade on the order book are listed, so a page can hold fewer rounds than `pageSize`, even
    * none, and still have more pages. A round's `conditionId` is the key to trade it with
-   * `fetchMarket`.
+   * `fetchMarket`. For the rounds of one series, such as BTC every 5 minutes, use
+   * `listPulseRounds`.
    *
    * Nothing is requested until the list is read. A bad request or option throws at once.
    *
@@ -637,6 +658,111 @@ export interface PublicClient {
    * console.log(stats.volume, stats.traderCount);
    */
   fetchPulseStats(options?: RequestOptions): Promise<PulseStats>;
+
+  /**
+   * Reads every running pulse series, each with the round running now and the one before it. A
+   * series is one asset and one round length, such as BTC every 5 minutes, and each round asks
+   * whether the price ends it higher or lower than it began. The answer can be a few seconds old.
+   *
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchPulseBoardError} `invalid_request_options` for bad options, and the read errors
+   *   when the request fails.
+   * @example
+   * const board = await client.fetchPulseBoard();
+   * for (const series of board) {
+   *   console.log(series.asset, series.window, series.liveRound?.openingPrice);
+   * }
+   */
+  fetchPulseBoard(options?: RequestOptions): Promise<PulseBoardSeries[]>;
+
+  /**
+   * Reads one pulse series with its rounds: those that ended in the last 24 hours (10 at most),
+   * the one running now and the next ones. To trade a round, use its outcome tokens as the
+   * `assetId`, or its `conditionId` with `fetchMarket`.
+   *
+   * @param request - Which series. See {@link FetchPulseSeriesRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchPulseSeriesError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, a 404 {@link RequestRejectedError} when there is
+   *   no such series, and the read errors when the request fails.
+   * @example
+   * const series = await client.fetchPulseSeries({ slug: 'btc-updown-5m' });
+   * const round = series.liveRound;
+   * console.log(series.name, round?.endDate, round?.outcomes?.up.tokenId);
+   */
+  fetchPulseSeries(
+    request: FetchPulseSeriesRequest,
+    options?: RequestOptions,
+  ): Promise<PulseSeries>;
+
+  /**
+   * Reads one round of a pulse series, with the series it belongs to. A round that is still to
+   * come reads as `scheduled`, with no `conditionId` or `outcomes` until it can trade.
+   *
+   * @param request - Which round. See {@link FetchPulseRoundRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchPulseRoundError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, a 404 {@link RequestRejectedError} when there is
+   *   no such round, and the read errors when the request fails.
+   * @example
+   * const [series] = await client.fetchPulseBoard();
+   * if (series?.previousRound) {
+   *   const round = await client.fetchPulseRound({ slug: series.previousRound.slug });
+   *   console.log(round.status, round.openingPrice, round.closingPrice, round.winningOutcome);
+   * }
+   */
+  fetchPulseRound(
+    request: FetchPulseRoundRequest,
+    options?: RequestOptions,
+  ): Promise<PulseRoundDetails>;
+
+  /**
+   * Lists the rounds of one pulse series, newest first, a page at a time. Without a time range it
+   * lists the rounds from a day ago to a day from now, so the first ones may not have started. Only
+   * rounds that already trade, or have traded, are listed.
+   *
+   * Nothing is requested until the list is read. A bad request or option throws at once.
+   *
+   * @param request - The series and the filters. See {@link ListPulseRoundsRequest}.
+   * @param options - Cancel, timeout and retries of each request.
+   * @throws {ListPulseRoundsError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page of
+   *   this list, a 404 {@link RequestRejectedError} when there is no such series, a 400 one for a
+   *   range longer than 31 days, and the read errors when a page fails.
+   * @example
+   * const rounds = client.listPulseRounds({ seriesSlug: 'eth-updown-15m', status: 'resolved' });
+   * const page = await rounds.firstPage();
+   * for (const round of page.items) {
+   *   console.log(round.startDate, round.openingPrice, round.closingPrice, round.winningOutcome);
+   * }
+   */
+  listPulseRounds(
+    request: ListPulseRoundsRequest,
+    options?: RequestOptions,
+  ): Paginated<PulseRound>;
+
+  /**
+   * Reads the recent prices of the feeds that pulse rounds settle on, to draw a chart. Pass the
+   * `feedId` and the `priceMethod` of a series, so the chart shows the price its rounds settle on.
+   * There is one price a second, and fewer for a long range. The feeds come in the order asked for.
+   *
+   * @param request - The feeds, the price and the first time. See {@link FetchPulsePricesRequest}.
+   * @param options - Cancel, timeout and retries of the request.
+   * @throws {FetchPulsePricesError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, a 400 {@link RequestRejectedError} for a price that
+   *   does not exist or a time too far back, and the read errors when the request fails.
+   * @example
+   * const series = await client.fetchPulseSeries({ slug: 'btc-updown-5m' });
+   * const [prices] = await client.fetchPulsePrices({
+   *   feedIds: [series.feedId],
+   *   method: series.priceMethod ?? undefined,
+   * });
+   * console.log(prices?.points?.at(-1)?.price);
+   */
+  fetchPulsePrices(
+    request: FetchPulsePricesRequest,
+    options?: RequestOptions,
+  ): Promise<PulseFeedPrices[]>;
 
   /**
    * Reads the public profile of a user: display name, picture, badges, social handles and

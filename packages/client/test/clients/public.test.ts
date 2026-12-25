@@ -14,6 +14,7 @@ import * as events from '../../src/actions/events';
 import * as marketData from '../../src/actions/marketData';
 import * as markets from '../../src/actions/markets';
 import * as profiles from '../../src/actions/profiles';
+import * as pulse from '../../src/actions/pulse';
 import * as rewards from '../../src/actions/rewards';
 import * as stories from '../../src/actions/stories';
 import * as wallets from '../../src/actions/wallets';
@@ -43,6 +44,7 @@ const ACTION_MODULES = [
   marketData,
   markets,
   profiles,
+  pulse,
   rewards,
   stories,
   wallets,

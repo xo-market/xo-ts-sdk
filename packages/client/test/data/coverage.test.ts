@@ -22,6 +22,9 @@ import {
   conditionIdOf,
   EVENT_ID,
   PULSE_ADDRESS,
+  PULSE_FEED,
+  PULSE_SERIES_SLUG,
+  pulseRoundSlugOf,
   SERIES_ID,
 } from '../helpers/mockBackendData';
 import {
@@ -90,9 +93,14 @@ const REGISTRY: Array<[string, string, 'public' | 'shared' | 'frontend']> = [
   ['GET', '/api/markets/page-sections', 'public'],
   ['GET', '/api/markets/pulse/stats', 'public'],
   ['GET', '/api/markets/slug/:slug', 'public'],
+  ['GET', '/api/pulse/board', 'public'],
+  ['GET', '/api/pulse/events', 'public'],
+  ['GET', '/api/pulse/events/slug/:slug', 'public'],
+  ['GET', '/api/pulse/feeds/points', 'public'],
   ['GET', '/api/pulse/markets', 'public'],
   ['GET', '/api/pulse/markets/:address', 'public'],
   ['GET', '/api/pulse/markets/batch', 'public'],
+  ['GET', '/api/pulse/series/:slug', 'public'],
   ['GET', '/api/pulse/twap/adapters/:adapterConfigId', 'public'],
   ['GET', '/api/pulse/twap/adapters/:adapterConfigId/points', 'public'],
   ['GET', '/api/search', 'public'],
@@ -394,6 +402,11 @@ async function callEverything(client: DataClient): Promise<void> {
   await client.pulse.list().firstPage();
   await client.pulse.batch([PULSE_ADDRESS]).toArray(200);
   await client.pulse.get(PULSE_ADDRESS);
+  await client.pulse.board();
+  await client.pulse.series(PULSE_SERIES_SLUG);
+  await client.pulse.rounds({ series: PULSE_SERIES_SLUG });
+  await client.pulse.round(pulseRoundSlugOf(0));
+  await client.pulse.feedPoints({ feedIds: [PULSE_FEED] });
   await client.taxonomy.categories().toArray(200);
   await client.taxonomy.subcategories().toArray(200);
   await client.taxonomy.tokens().toArray(200);

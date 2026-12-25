@@ -173,6 +173,7 @@ describe('areaOf', () => {
     ['packages/client/src/actions/account.ts', 'portfolio'],
     ['packages/client/src/models/account.ts', 'portfolio'],
     ['packages/client/src/actions/marketData.ts', 'markets'],
+    ['packages/client/src/actions/pulse.ts', 'markets'],
     ['packages/client/src/models/marketData.ts', 'markets'],
     ['packages/client/src/models/orderBook.ts', 'markets'],
     ['packages/client/src/actions/onchain.ts', 'account'],
