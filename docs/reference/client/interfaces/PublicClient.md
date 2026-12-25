@@ -901,11 +901,12 @@ console.log(series.name, round?.endDate, round?.outcomes?.up.tokenId);
 ### fetchPulseStats()
 
 ```ts
-fetchPulseStats(options?): Promise<PulseStats>;
+fetchPulseStats(request?, options?): Promise<PulseStats>;
 ```
 
 Reads the totals of the pulse markets that trade on the order book: volume, trades,
-traders and open positions.
+traders and open positions. `categoryId` limits them to one pulse series, by the
+`categoryId` of [fetchPulseSeries](#fetchpulseseries) or [fetchPulseBoard](#fetchpulseboard).
 
 XO works the totals out when they are asked for, so while its cache warms up (it can take
 about ten seconds) the service can answer 500. The SDK does not retry a 500, so the read
@@ -915,6 +916,7 @@ fails then: ask again after a moment.
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
+| `request?` | [`FetchPulseStatsRequest`](../type-aliases/FetchPulseStatsRequest.md) | An optional `categoryId`. See [FetchPulseStatsRequest](../type-aliases/FetchPulseStatsRequest.md). |
 | `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
 
 #### Returns
@@ -923,9 +925,9 @@ fails then: ask again after a moment.
 
 #### Throws
 
-`invalid_request_options` for bad options, and the read errors
-  when the request fails, a 500 [RequestRejectedError](../classes/RequestRejectedError.md) while the service's cache warms
-  up included.
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, and the read errors when the request fails, a
+  500 [RequestRejectedError](../classes/RequestRejectedError.md) while the service's cache warms up included.
 
 #### Example
 

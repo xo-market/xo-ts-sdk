@@ -981,7 +981,8 @@ export interface SecureClient extends PublicClient {
    * of an older market type pays out on that market's own contract, which these do not redeem
    * on: it is listed with `status: 'REDEEMABLE'` and `redeemable: false`. `market` lists the
    * positions of one market. Both are kept here from the pages XO sends, so a page can hold
-   * fewer positions than XO sent, even none, and still have more after it. What the order book
+   * fewer positions than XO sent, even none, and still have more after it. `categoryId` lists
+   * the client's own positions in one category, such as a pulse series. What the order book
    * holds for trading now is {@link fetchBalances}.
    *
    * Reading the list makes one request per page. Nothing is requested until the list is read. A
@@ -1092,7 +1093,7 @@ export interface SecureClient extends PublicClient {
   /**
    * Lists the account's activity, newest first, a page at a time: its buys and sells, with each
    * one's transaction, shares, price and realised profit, and its redemptions, splits, merges
-   * and transfers. `type` and `marketId` narrow it; a `type` other than `REDEEM` is kept here
+   * and transfers. `type`, `marketId` and `categoryId` narrow it; a `type` other than `REDEEM` is kept here
    * from the pages XO sends, so a page can hold fewer rows than XO sent, even none, and still
    * have more after it.
    *

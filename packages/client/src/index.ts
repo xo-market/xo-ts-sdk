@@ -65,6 +65,7 @@ export type { OrderbookCredential } from './signing/hmac';
 export {
   FetchCollateralTokensError,
   FetchPulseStatsError,
+  type FetchPulseStatsRequest,
   ListCategoriesError,
   ListPulseMarketsError,
   type ListPulseMarketsRequest,

@@ -175,12 +175,13 @@ describe('the spec of a params interface has exactly its keys', () => {
     >();
   });
 
-  test('the public portfolio spec is the portfolio spec without refresh and claimableFirst', () => {
+  test('the public portfolio spec is the portfolio spec without refresh, claimableFirst and categoryId', () => {
     expect(Object.keys(PORTFOLIO_SPEC).sort()).toEqual(
       [
         ...Object.keys(PUBLIC_PORTFOLIO_SPEC),
         'refresh',
         'claimableFirst',
+        'categoryId',
       ].sort(),
     );
   });

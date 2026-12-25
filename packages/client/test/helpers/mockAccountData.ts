@@ -272,6 +272,7 @@ const PORTFOLIO_KEYS = [
   'contractMarketId',
   'refresh',
   'claimableFirst',
+  'categoryId',
 ];
 const ACTIVITY_KEYS = [
   ...GLOBAL_KEYS,
@@ -1207,7 +1208,13 @@ export function installAccountData(
         const problem = withProblems(
           request.path,
           request.query,
-          [...ACTIVITY_KEYS, 'eventId', 'includeSubEvents', 'subEventId'],
+          [
+            ...ACTIVITY_KEYS,
+            'eventId',
+            'includeSubEvents',
+            'subEventId',
+            'categoryId',
+          ],
           { takeMax: 1000 },
           {
             marketScope: SCOPES,
@@ -1326,7 +1333,10 @@ export function installAccountData(
       route(({ request }) => {
         const problems: string[] = [];
         for (const key of Object.keys(request.query)) {
-          if (key !== 'user' && !PORTFOLIO_KEYS.includes(key)) {
+          if (
+            key === 'categoryId' ||
+            (key !== 'user' && !PORTFOLIO_KEYS.includes(key))
+          ) {
             problems.push(`property ${key} should not exist`);
           }
         }

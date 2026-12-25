@@ -234,6 +234,7 @@ export const MAIN_TYPES = [
   'FetchPulsePricesRequest',
   'FetchPulseRoundRequest',
   'FetchPulseSeriesRequest',
+  'FetchPulseStatsRequest',
   'FetchRewardGroupRequest',
   'FetchRewardsLeaderboardStandingRequest',
   'FetchSeriesRequest',

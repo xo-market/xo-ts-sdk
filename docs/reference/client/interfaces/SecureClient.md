@@ -1738,11 +1738,12 @@ console.log(series.name, round?.endDate, round?.outcomes?.up.tokenId);
 ### fetchPulseStats()
 
 ```ts
-fetchPulseStats(options?): Promise<PulseStats>;
+fetchPulseStats(request?, options?): Promise<PulseStats>;
 ```
 
 Reads the totals of the pulse markets that trade on the order book: volume, trades,
-traders and open positions.
+traders and open positions. `categoryId` limits them to one pulse series, by the
+`categoryId` of [fetchPulseSeries](PublicClient.md#fetchpulseseries) or [fetchPulseBoard](PublicClient.md#fetchpulseboard).
 
 XO works the totals out when they are asked for, so while its cache warms up (it can take
 about ten seconds) the service can answer 500. The SDK does not retry a 500, so the read
@@ -1752,6 +1753,7 @@ fails then: ask again after a moment.
 
 | Parameter | Type | Description |
 | ------ | ------ | ------ |
+| `request?` | [`FetchPulseStatsRequest`](../type-aliases/FetchPulseStatsRequest.md) | An optional `categoryId`. See [FetchPulseStatsRequest](../type-aliases/FetchPulseStatsRequest.md). |
 | `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
 
 #### Returns
@@ -1760,9 +1762,9 @@ fails then: ask again after a moment.
 
 #### Throws
 
-`invalid_request_options` for bad options, and the read errors
-  when the request fails, a 500 [RequestRejectedError](../classes/RequestRejectedError.md) while the service's cache warms
-  up included.
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, and the read errors when the request fails, a
+  500 [RequestRejectedError](../classes/RequestRejectedError.md) while the service's cache warms up included.
 
 #### Example
 
@@ -2713,7 +2715,7 @@ listActivity(request?, options?): Paginated<Activity>;
 
 Lists the account's activity, newest first, a page at a time: its buys and sells, with each
 one's transaction, shares, price and realised profit, and its redemptions, splits, merges
-and transfers. `type` and `marketId` narrow it; a `type` other than `REDEEM` is kept here
+and transfers. `type`, `marketId` and `categoryId` narrow it; a `type` other than `REDEEM` is kept here
 from the pages XO sends, so a page can hold fewer rows than XO sent, even none, and still
 have more after it.
 
@@ -3275,7 +3277,8 @@ the winnings are not claimed, and the market is one of the order book. A settled
 of an older market type pays out on that market's own contract, which these do not redeem
 on: it is listed with `status: 'REDEEMABLE'` and `redeemable: false`. `market` lists the
 positions of one market. Both are kept here from the pages XO sends, so a page can hold
-fewer positions than XO sent, even none, and still have more after it. What the order book
+fewer positions than XO sent, even none, and still have more after it. `categoryId` lists
+the client's own positions in one category, such as a pulse series. What the order book
 holds for trading now is [fetchBalances](#fetchbalances).
 
 Reading the list makes one request per page. Nothing is requested until the list is read. A

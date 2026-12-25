@@ -2,6 +2,7 @@ import type { Address } from 'viem';
 import type { ListPositionsRequest } from '../actions/account';
 import * as account from '../actions/account';
 import type {
+  FetchPulseStatsRequest,
   ListPulseMarketsRequest,
   ListSubcategoriesRequest,
 } from '../actions/catalog';
@@ -643,21 +644,26 @@ export interface PublicClient {
 
   /**
    * Reads the totals of the pulse markets that trade on the order book: volume, trades,
-   * traders and open positions.
+   * traders and open positions. `categoryId` limits them to one pulse series, by the
+   * `categoryId` of {@link fetchPulseSeries} or {@link fetchPulseBoard}.
    *
    * XO works the totals out when they are asked for, so while its cache warms up (it can take
    * about ten seconds) the service can answer 500. The SDK does not retry a 500, so the read
    * fails then: ask again after a moment.
    *
+   * @param request - An optional `categoryId`. See {@link FetchPulseStatsRequest}.
    * @param options - Cancel, timeout and retries of the request.
-   * @throws {FetchPulseStatsError} `invalid_request_options` for bad options, and the read errors
-   *   when the request fails, a 500 {@link RequestRejectedError} while the service's cache warms
-   *   up included.
+   * @throws {FetchPulseStatsError} `invalid_input` for a request that is not valid,
+   *   `invalid_request_options` for bad options, and the read errors when the request fails, a
+   *   500 {@link RequestRejectedError} while the service's cache warms up included.
    * @example
    * const stats = await client.fetchPulseStats();
    * console.log(stats.volume, stats.traderCount);
    */
-  fetchPulseStats(options?: RequestOptions): Promise<PulseStats>;
+  fetchPulseStats(
+    request?: FetchPulseStatsRequest,
+    options?: RequestOptions,
+  ): Promise<PulseStats>;
 
   /**
    * Reads every running pulse series, each with the round running now and the one before it. A

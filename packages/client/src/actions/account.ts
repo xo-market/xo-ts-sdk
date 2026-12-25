@@ -135,6 +135,12 @@ export type SecureListPositionsRequest = {
   redeemable?: boolean;
   /** Only the positions of this market: its condition id, `0x` and 64 hex digits. */
   market?: string;
+  /**
+   * Only the positions in markets of this category, or of one below it: digits, such as the
+   * `categoryId` of a pulse series ({@link PublicClient.fetchPulseSeries}). For the client's own
+   * wallet only, so not with `user`.
+   */
+  categoryId?: string;
 };
 
 const PositionsSchema = z.strictObject({
@@ -142,6 +148,16 @@ const PositionsSchema = z.strictObject({
   redeemable: fields.bool().optional(),
   market: fields.conditionId().optional(),
 });
+
+const SecurePositionsSchema = PositionsSchema.extend({
+  categoryId: fields.id().optional(),
+}).refine(
+  (input) => input.user === undefined || input.categoryId === undefined,
+  {
+    path: ['categoryId'],
+    error: "is for the client's own wallet: leave out user, or categoryId",
+  },
+);
 
 /** The error union of {@link PublicClient.listPositions}. */
 export type ListPositionsError = AccountReadError;
@@ -160,7 +176,7 @@ const PUBLIC_PAGE_MARKETS = 1000;
 
 function positionsOf(
   ctx: ActionContext,
-  input: z.output<typeof PositionsSchema>,
+  input: z.output<typeof SecurePositionsSchema>,
   options: RequestOptions | undefined,
 ): Paginated<Position> {
   const call = parseRequestOptions(options);
@@ -169,6 +185,10 @@ function positionsOf(
   // Asking for the settled markets alone reads fewer pages; whether the winnings are claimed,
   // and whether the market is one the SDK redeems, is known per position only.
   const settled = redeemable === true ? { marketStatus: SETTLED } : {};
+  const category =
+    input.categoryId === undefined
+      ? {}
+      : { categoryId: Number(input.categoryId) };
   const keep = (position: Position): boolean =>
     (redeemable === undefined || position.redeemable === redeemable) &&
     (market === undefined || position.conditionId === market);
@@ -179,7 +199,7 @@ function positionsOf(
         const page = pageNumberOf(cursor);
         return user === undefined
           ? ctx.data.portfolio.mine(
-              { ...settled, take: OWN_PAGE_MARKETS, page },
+              { ...settled, ...category, take: OWN_PAGE_MARKETS, page },
               call,
             )
           : ctx.data.portfolio.ofWallet(
@@ -222,7 +242,7 @@ export function secureListPositions(
   request?: SecureListPositionsRequest,
   options?: RequestOptions,
 ): Paginated<Position> {
-  const input = parseInput('listPositions', request, PositionsSchema);
+  const input = parseInput('listPositions', request, SecurePositionsSchema);
   ctx.secure?.assertOpen();
   return positionsOf(ctx, input, options);
 }
@@ -360,6 +380,11 @@ export type ListActivityRequest = {
   marketId?: string;
   /** Only rows of this kind, such as `TRADE` (buys and sells) or `REDEEM`. */
   type?: (typeof ACTIVITY_TYPES)[number];
+  /**
+   * Only the activity in markets of this category, or of one below it: digits, such as the `categoryId` of a
+   * pulse series ({@link PublicClient.fetchPulseSeries}).
+   */
+  categoryId?: string;
   /** How many rows XO reads for a page, from 1 to 50. */
   pageSize?: number;
 };
@@ -367,6 +392,7 @@ export type ListActivityRequest = {
 const ListActivitySchema = z.strictObject({
   marketId: fields.id().optional(),
   type: fields.oneOf(ACTIVITY_TYPES).optional(),
+  categoryId: fields.id().optional(),
   pageSize: fields.whole(1, 50).optional(),
 });
 
@@ -394,6 +420,9 @@ export function listActivity(
     ...(input.marketId === undefined
       ? {}
       : { marketId: Number(input.marketId) }),
+    ...(input.categoryId === undefined
+      ? {}
+      : { categoryId: Number(input.categoryId) }),
     // XO filters redemptions itself; every other kind is kept here.
     ...(type === 'REDEEM' ? { positionType: 'REDEEM' as const } : {}),
     ...(input.pageSize === undefined ? {} : { take: input.pageSize }),

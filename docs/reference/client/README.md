@@ -175,6 +175,7 @@ guard of each member's errors. Nothing here needs a Node builtin.
 - [FetchPulseSeriesError](type-aliases/FetchPulseSeriesError.md)
 - [FetchPulseSeriesRequest](type-aliases/FetchPulseSeriesRequest.md)
 - [FetchPulseStatsError](type-aliases/FetchPulseStatsError.md)
+- [FetchPulseStatsRequest](type-aliases/FetchPulseStatsRequest.md)
 - [FetchRewardGroupError](type-aliases/FetchRewardGroupError.md)
 - [FetchRewardGroupRequest](type-aliases/FetchRewardGroupRequest.md)
 - [FetchRewardsLeaderboardStandingError](type-aliases/FetchRewardsLeaderboardStandingError.md)

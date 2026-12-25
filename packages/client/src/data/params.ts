@@ -533,6 +533,8 @@ export interface PulseStatsParams {
    * The backend itself maps anything other than `'onlyClobPulse'` to `'onlyPulse'`.
    */
   marketScope?: 'onlyPulse' | 'onlyClobPulse';
+  /** Only the markets of this category, or of one below it, by its database id. */
+  categoryId?: number;
 }
 
 /**
@@ -545,6 +547,7 @@ export const DEFAULT_PULSE_STATS_SCOPE = 'onlyClobPulse' as const;
 export const PULSE_STATS_SPEC = {
   marketId: field.str(),
   marketScope: field.oneOf(['onlyPulse', 'onlyClobPulse']),
+  categoryId: field.id(),
 } satisfies Record<keyof PulseStatsParams, Field>;
 
 /**
