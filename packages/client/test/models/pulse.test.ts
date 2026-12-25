@@ -1,8 +1,14 @@
 import { describe, expect, test } from 'vitest';
 import { PulseMarketSchema } from '../../src/data/catalogSchemas';
+import { PulseEventSchema } from '../../src/data/pulseSchemas';
 import { PulseStatsSchema } from '../../src/data/schemas';
-import { toPulseMarket, toPulseStats } from '../../src/models/pulse';
-import { conditionIdOf } from '../helpers/mockBackendData';
+import {
+  toPulseFeedPrices,
+  toPulseMarket,
+  toPulseRoundDetails,
+  toPulseStats,
+} from '../../src/models/pulse';
+import { conditionIdOf, pulseRoundFixture } from '../helpers/mockBackendData';
 import { wireStyleKeys } from '../helpers/modelKeys';
 
 const TS = '2026-10-01T12:00:00.000Z';
@@ -141,5 +147,83 @@ describe('toPulseStats', () => {
       positionsValue: '234567.89',
       initialCollateral: '50000.00',
     });
+  });
+});
+
+describe('toPulseRoundDetails', () => {
+  const SERIES = {
+    slug: 'btc-updown-5m',
+    marketConfigId: 7,
+    asset: 'BTC',
+    windowLabel: '5m',
+    intervalSeconds: 300,
+    feedId: 'crypto.btc.usd',
+    priceMethod: 'twap_60s',
+    categoryId: 24,
+    imageUrl: '',
+  };
+  const event = (
+    round: Record<string, unknown> = {},
+    series: Record<string, unknown> | null = SERIES,
+  ) =>
+    PulseEventSchema.lenient.parse({
+      kind: 'pulse',
+      seriesSlug: 'btc-updown-5m',
+      series,
+      round: { ...pulseRoundFixture(0), ...round },
+    });
+
+  test('maps a round and its series', () => {
+    expect(toPulseRoundDetails(event())).toEqual({
+      slug: 'btc-updown-5m-1792280100',
+      seriesSlug: 'btc-updown-5m',
+      conditionId: conditionIdOf(100),
+      status: 'resolved',
+      startDate: '2026-10-17T23:35:00.000Z',
+      endDate: '2026-10-17T23:40:00.000Z',
+      openingPrice: '49629.451367690740432896',
+      closingPrice: '49630.451367690740432896',
+      winningOutcome: 'up',
+      outcomes: { up: { tokenId: '1000' }, down: { tokenId: '2000' } },
+      series: {
+        slug: 'btc-updown-5m',
+        asset: 'BTC',
+        window: '5m',
+        windowSeconds: 300,
+        feedId: 'crypto.btc.usd',
+        priceMethod: 'twap_60s',
+        categoryId: '24',
+        imageUrl: null,
+      },
+    });
+  });
+
+  test('a series that no longer exists is null', () => {
+    expect(toPulseRoundDetails(event({}, null)).series).toBeNull();
+  });
+
+  test('a status it does not know passes through, and a winner it does not know is none', () => {
+    expect(
+      toPulseRoundDetails(event({ status: 'reviewing', winner: 'draw' })),
+    ).toMatchObject({ status: 'reviewing', winningOutcome: null });
+  });
+
+  test('no snake_case or ID-suffixed key, and nothing of the answer that the model does not name', () => {
+    const model = toPulseRoundDetails(event({ wireExtra: 1 }));
+    expect(wireStyleKeys(model)).toEqual([]);
+    expect(Object.keys(model)).not.toContain('wireExtra');
+    expect(Object.keys(model.series ?? {})).not.toContain('marketConfigId');
+  });
+});
+
+describe('toPulseFeedPrices', () => {
+  test('a time that is not one is an unexpected response', () => {
+    expect(() =>
+      toPulseFeedPrices({
+        feedId: 'crypto.btc.usd',
+        method: 'spot',
+        points: [{ ts: 'soon', value: '1' }],
+      }),
+    ).toThrow(/points\.ts is not an ISO 8601 time/);
   });
 });

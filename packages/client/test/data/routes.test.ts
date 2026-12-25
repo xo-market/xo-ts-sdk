@@ -21,6 +21,9 @@ import {
   EVENT_ID,
   PULSE_ADDRESS,
   PULSE_ADDRESS_2,
+  PULSE_FEED,
+  PULSE_SERIES_SLUG,
+  pulseRoundSlugOf,
   SERIES_ID,
 } from '../helpers/mockBackendData';
 import {
@@ -211,6 +214,51 @@ const CASES: Case[] = [
     call: (c) => c.pulse.get(PULSE_ADDRESS),
     path: `/api/pulse/markets/${PULSE_ADDRESS}`,
     query: {},
+  },
+  {
+    name: 'pulse.board',
+    call: (c) => c.pulse.board(),
+    path: '/api/pulse/board',
+    query: {},
+  },
+  {
+    name: 'pulse.series',
+    call: (c) => c.pulse.series(PULSE_SERIES_SLUG),
+    path: `/api/pulse/series/${PULSE_SERIES_SLUG}`,
+    query: {},
+  },
+  {
+    name: 'pulse.rounds',
+    call: (c) =>
+      c.pulse.rounds({
+        series: PULSE_SERIES_SLUG,
+        status: ['resolved', 'voided'],
+        from: new Date('2026-10-17T00:00:00.000Z'),
+        limit: 3,
+      }),
+    path: '/api/pulse/events',
+    query: {
+      series: PULSE_SERIES_SLUG,
+      status: 'resolved,voided',
+      from: '2026-10-17T00:00:00.000Z',
+      limit: '3',
+    },
+  },
+  {
+    name: 'pulse.round',
+    call: (c) => c.pulse.round(pulseRoundSlugOf(0)),
+    path: `/api/pulse/events/slug/${pulseRoundSlugOf(0)}`,
+    query: {},
+  },
+  {
+    name: 'pulse.feedPoints',
+    call: (c) =>
+      c.pulse.feedPoints({
+        feedIds: [PULSE_FEED, 'crypto.eth.usd'],
+        method: 'twap_60s',
+      }),
+    path: '/api/pulse/feeds/points',
+    query: { feedIds: `${PULSE_FEED},crypto.eth.usd`, method: 'twap_60s' },
   },
   {
     name: 'taxonomy.categories',

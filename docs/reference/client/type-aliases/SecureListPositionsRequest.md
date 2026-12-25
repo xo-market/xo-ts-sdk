@@ -9,6 +9,18 @@ and the wallet is the client's own when `user` is left out.
 
 ## Properties
 
+### categoryId?
+
+```ts
+categoryId?: string;
+```
+
+Only the positions in markets of this category, or of one below it: digits, such as the
+`categoryId` of a pulse series ([PublicClient.fetchPulseSeries](../interfaces/PublicClient.md#fetchpulseseries)). For the client's own
+wallet only, so not with `user`.
+
+***
+
 ### market?
 
 ```ts

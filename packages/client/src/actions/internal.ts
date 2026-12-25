@@ -359,7 +359,8 @@ export function parseInput<S extends z.ZodObject>(
   );
 }
 
-function invalidCursor(why: string): UserInputError {
+/** The refusal of a cursor this list did not give out; `why` finishes "this cursor ...". */
+export function invalidCursor(why: string): UserInputError {
   // Never the cursor itself: it is caller input that may end up in logs.
   return new UserInputError(
     `from() needs the nextCursor of a page of this list, exactly as it was given: this cursor ${why}`,

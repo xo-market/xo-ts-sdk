@@ -1568,18 +1568,15 @@ console.log(profile.username, profile.tier, profile.badges);
 
 ***
 
-### fetchPulseStats()
+### fetchPulseBoard()
 
 ```ts
-fetchPulseStats(options?): Promise<PulseStats>;
+fetchPulseBoard(options?): Promise<PulseBoardSeries[]>;
 ```
 
-Reads the totals of the pulse markets that trade on the order book: volume, trades,
-traders and open positions.
-
-XO works the totals out when they are asked for, so while its cache warms up (it can take
-about ten seconds) the service can answer 500. The SDK does not retry a 500, so the read
-fails then: ask again after a moment.
+Reads every running pulse series, each with the round running now and the one before it. A
+series is one asset and one round length, such as BTC every 5 minutes, and each round asks
+whether the price ends it higher or lower than it began. The answer can be a few seconds old.
 
 #### Parameters
 
@@ -1589,13 +1586,185 @@ fails then: ask again after a moment.
 
 #### Returns
 
-`Promise`\<[`PulseStats`](../type-aliases/PulseStats.md)\>
+`Promise`\<[`PulseBoardSeries`](../type-aliases/PulseBoardSeries.md)[]\>
 
 #### Throws
 
 `invalid_request_options` for bad options, and the read errors
-  when the request fails, a 500 [RequestRejectedError](../classes/RequestRejectedError.md) while the service's cache warms
-  up included.
+  when the request fails.
+
+#### Example
+
+```ts
+const board = await client.fetchPulseBoard();
+for (const series of board) {
+  console.log(series.asset, series.window, series.liveRound?.openingPrice);
+}
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchPulseBoard`](PublicClient.md#fetchpulseboard)
+
+***
+
+### fetchPulsePrices()
+
+```ts
+fetchPulsePrices(request, options?): Promise<PulseFeedPrices[]>;
+```
+
+Reads the recent prices of the feeds that pulse rounds settle on, to draw a chart. Pass the
+`feedId` and the `priceMethod` of a series, so the chart shows the price its rounds settle on.
+There is one price a second, and fewer for a long range. The feeds come in the order asked for.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchPulsePricesRequest`](../type-aliases/FetchPulsePricesRequest.md) | The feeds, the price and the first time. See [FetchPulsePricesRequest](../type-aliases/FetchPulsePricesRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`PulseFeedPrices`](../type-aliases/PulseFeedPrices.md)[]\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, a 400 [RequestRejectedError](../classes/RequestRejectedError.md) for a price that
+  does not exist or a time too far back, and the read errors when the request fails.
+
+#### Example
+
+```ts
+const series = await client.fetchPulseSeries({ slug: 'btc-updown-5m' });
+const [prices] = await client.fetchPulsePrices({
+  feedIds: [series.feedId],
+  method: series.priceMethod ?? undefined,
+});
+console.log(prices?.points?.at(-1)?.price);
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchPulsePrices`](PublicClient.md#fetchpulseprices)
+
+***
+
+### fetchPulseRound()
+
+```ts
+fetchPulseRound(request, options?): Promise<PulseRoundDetails>;
+```
+
+Reads one round of a pulse series, with the series it belongs to. A round that is still to
+come reads as `scheduled`, with no `conditionId` or `outcomes` until it can trade.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchPulseRoundRequest`](../type-aliases/FetchPulseRoundRequest.md) | Which round. See [FetchPulseRoundRequest](../type-aliases/FetchPulseRoundRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`PulseRoundDetails`](../type-aliases/PulseRoundDetails.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, a 404 [RequestRejectedError](../classes/RequestRejectedError.md) when there is
+  no such round, and the read errors when the request fails.
+
+#### Example
+
+```ts
+const [series] = await client.fetchPulseBoard();
+if (series?.previousRound) {
+  const round = await client.fetchPulseRound({ slug: series.previousRound.slug });
+  console.log(round.status, round.openingPrice, round.closingPrice, round.winningOutcome);
+}
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchPulseRound`](PublicClient.md#fetchpulseround)
+
+***
+
+### fetchPulseSeries()
+
+```ts
+fetchPulseSeries(request, options?): Promise<PulseSeries>;
+```
+
+Reads one pulse series with its rounds: those that ended in the last 24 hours (10 at most),
+the one running now and the next ones. To trade a round, use its outcome tokens as the
+`assetId`, or its `conditionId` with `fetchMarket`.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`FetchPulseSeriesRequest`](../type-aliases/FetchPulseSeriesRequest.md) | Which series. See [FetchPulseSeriesRequest](../type-aliases/FetchPulseSeriesRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`PulseSeries`](../type-aliases/PulseSeries.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, a 404 [RequestRejectedError](../classes/RequestRejectedError.md) when there is
+  no such series, and the read errors when the request fails.
+
+#### Example
+
+```ts
+const series = await client.fetchPulseSeries({ slug: 'btc-updown-5m' });
+const round = series.liveRound;
+console.log(series.name, round?.endDate, round?.outcomes?.up.tokenId);
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`fetchPulseSeries`](PublicClient.md#fetchpulseseries)
+
+***
+
+### fetchPulseStats()
+
+```ts
+fetchPulseStats(request?, options?): Promise<PulseStats>;
+```
+
+Reads the totals of the pulse markets that trade on the order book: volume, trades,
+traders and open positions. `categoryId` limits them to one pulse series, by the
+`categoryId` of [fetchPulseSeries](PublicClient.md#fetchpulseseries) or [fetchPulseBoard](PublicClient.md#fetchpulseboard).
+
+XO works the totals out when they are asked for, so while its cache warms up (it can take
+about ten seconds) the service can answer 500. The SDK does not retry a 500, so the read
+fails then: ask again after a moment.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request?` | [`FetchPulseStatsRequest`](../type-aliases/FetchPulseStatsRequest.md) | An optional `categoryId`. See [FetchPulseStatsRequest](../type-aliases/FetchPulseStatsRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of the request. |
+
+#### Returns
+
+`Promise`\<[`PulseStats`](../type-aliases/PulseStats.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, and the read errors when the request fails, a
+  500 [RequestRejectedError](../classes/RequestRejectedError.md) while the service's cache warms up included.
 
 #### Example
 
@@ -2546,7 +2715,7 @@ listActivity(request?, options?): Paginated<Activity>;
 
 Lists the account's activity, newest first, a page at a time: its buys and sells, with each
 one's transaction, shares, price and realised profit, and its redemptions, splits, merges
-and transfers. `type` and `marketId` narrow it; a `type` other than `REDEEM` is kept here
+and transfers. `type`, `marketId` and `categoryId` narrow it; a `type` other than `REDEEM` is kept here
 from the pages XO sends, so a page can hold fewer rows than XO sent, even none, and still
 have more after it.
 
@@ -3108,7 +3277,8 @@ the winnings are not claimed, and the market is one of the order book. A settled
 of an older market type pays out on that market's own contract, which these do not redeem
 on: it is listed with `status: 'REDEEMABLE'` and `redeemable: false`. `market` lists the
 positions of one market. Both are kept here from the pages XO sends, so a page can hold
-fewer positions than XO sent, even none, and still have more after it. What the order book
+fewer positions than XO sent, even none, and still have more after it. `categoryId` lists
+the client's own positions in one category, such as a pulse series. What the order book
 holds for trading now is [fetchBalances](#fetchbalances).
 
 Reading the list makes one request per page. Nothing is requested until the list is read. A
@@ -3206,7 +3376,8 @@ listPulseMarkets(request?, options?): Paginated<PulseMarket>;
 Lists the rounds of the pulse markets, newest first, a page at a time. Only the rounds that
 trade on the order book are listed, so a page can hold fewer rounds than `pageSize`, even
 none, and still have more pages. A round's `conditionId` is the key to trade it with
-`fetchMarket`.
+`fetchMarket`. For the rounds of one series, such as BTC every 5 minutes, use
+`listPulseRounds`.
 
 Nothing is requested until the list is read. A bad request or option throws at once.
 
@@ -3239,6 +3410,52 @@ for (const round of page.items) {
 #### Inherited from
 
 [`PublicClient`](PublicClient.md).[`listPulseMarkets`](PublicClient.md#listpulsemarkets)
+
+***
+
+### listPulseRounds()
+
+```ts
+listPulseRounds(request, options?): Paginated<PulseRound>;
+```
+
+Lists the rounds of one pulse series, newest first, a page at a time. Without a time range it
+lists the rounds from a day ago to a day from now, so the first ones may not have started. Only
+rounds that already trade, or have traded, are listed.
+
+Nothing is requested until the list is read. A bad request or option throws at once.
+
+#### Parameters
+
+| Parameter | Type | Description |
+| ------ | ------ | ------ |
+| `request` | [`ListPulseRoundsRequest`](../type-aliases/ListPulseRoundsRequest.md) | The series and the filters. See [ListPulseRoundsRequest](../type-aliases/ListPulseRoundsRequest.md). |
+| `options?` | [`RequestOptions`](../type-aliases/RequestOptions.md) | Cancel, timeout and retries of each request. |
+
+#### Returns
+
+[`Paginated`](../type-aliases/Paginated.md)\<[`PulseRound`](../type-aliases/PulseRound.md)\>
+
+#### Throws
+
+`invalid_input` for a request that is not valid,
+  `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page of
+  this list, a 404 [RequestRejectedError](../classes/RequestRejectedError.md) when there is no such series, a 400 one for a
+  range longer than 31 days, and the read errors when a page fails.
+
+#### Example
+
+```ts
+const rounds = client.listPulseRounds({ seriesSlug: 'eth-updown-15m', status: 'resolved' });
+const page = await rounds.firstPage();
+for (const round of page.items) {
+  console.log(round.startDate, round.openingPrice, round.closingPrice, round.winningOutcome);
+}
+```
+
+#### Inherited from
+
+[`PublicClient`](PublicClient.md).[`listPulseRounds`](PublicClient.md#listpulserounds)
 
 ***
 
@@ -4468,13 +4685,17 @@ spec names a topic:
 - `portfolio`: the account's positions each time they change, as `listPositions` lists
   them, in the first 100 markets of the account.
 - `activity`: the newest fills of one market, by XO's id for it (`marketId`).
+- `pulse`: the pulse rounds, each time one opens (`round_opened`) or resolves
+  (`round_resolved`): of every series, or of the ones named (`seriesSlugs`).
+- `pulse_prices`: the live prices the pulse rounds settle on, about one a second for each
+  feed (`feedIds`, the `feedId` of a series) at one `method` (its `priceMethod`).
 
 The handle's loop yields the events of every topic, in the order they arrive, narrowed to
 the topics asked for. A stream reconnects by itself but does not replay what it missed. The
 handle's `'reconnected'` (`{ topic }`) and its errors (`error.topic`) name the topic they
 concern: on `'reconnected'` and on `ws_events_dropped`, re-read the state of the topic named
 (`listOpenOrders` for `user`, `fetchOrderBooks` for `market`, `listPositions` for
-`portfolio`). `subscription_overflow` names no topic: re-read every one. A topic that stops
+`portfolio`, `fetchPulseBoard` for `pulse`, `fetchPulsePrices` for `pulse_prices`). `subscription_overflow` names no topic: re-read every one. A topic that stops
 for good says so on `'error'` and the others go on. [close](#close) and
 [endAuthentication](#endauthentication) close every handle: its loop ends and its `'closed'` fires.
 

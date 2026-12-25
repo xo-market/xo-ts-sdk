@@ -73,6 +73,8 @@ import type {
   MarketTopicEvent,
   PortfolioEvent,
   PriceChangeEvent,
+  PulseEvent,
+  PulsePriceEvent,
   ReconnectedInfo,
   SubscriptionHandle,
   SubscriptionTopic,
@@ -341,6 +343,21 @@ describe('PublicClient is pinned to the actions it binds', () => {
     >();
     expectTypeOf<PublicClient['fetchPulseStats']>().toEqualTypeOf<
       BoundAction<Actions['fetchPulseStats']>
+    >();
+    expectTypeOf<PublicClient['fetchPulseBoard']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulseBoard']>
+    >();
+    expectTypeOf<PublicClient['fetchPulseSeries']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulseSeries']>
+    >();
+    expectTypeOf<PublicClient['fetchPulseRound']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulseRound']>
+    >();
+    expectTypeOf<PublicClient['listPulseRounds']>().toEqualTypeOf<
+      BoundAction<Actions['listPulseRounds']>
+    >();
+    expectTypeOf<PublicClient['fetchPulsePrices']>().toEqualTypeOf<
+      BoundAction<Actions['fetchPulsePrices']>
     >();
     expectTypeOf<PublicClient['fetchPublicProfile']>().toEqualTypeOf<
       BoundAction<Actions['fetchPublicProfile']>
@@ -1076,6 +1093,14 @@ describe('subscribe', () => {
     ).resolves.toEqualTypeOf<
       SubscriptionHandle<MarketTopicEvent | ActivityEvent>
     >();
+    expectTypeOf(
+      client.subscribe([
+        { topic: 'pulse' },
+        { topic: 'pulse_prices', feedIds: ['crypto.btc.usd'], method: 'spot' },
+      ]),
+    ).resolves.toEqualTypeOf<
+      SubscriptionHandle<PulseEvent | PulsePriceEvent>
+    >();
     const assetIds: string[] = ['1'];
     expectTypeOf(
       client.subscribe([{ topic: 'market', assetIds }]),
@@ -1091,6 +1116,10 @@ describe('subscribe', () => {
     void client.subscribe([{ topic: 'books' }]);
     // @ts-expect-error the activity topic names its market
     void client.subscribe([{ topic: 'activity' }]);
+    // @ts-expect-error the pulse_prices topic names its feeds
+    void client.subscribe([{ topic: 'pulse_prices' }]);
+    // @ts-expect-error the pulse topic takes seriesSlugs, not feeds
+    void client.subscribe([{ topic: 'pulse', feedIds: ['crypto.btc.usd'] }]);
     // @ts-expect-error ids are strings
     void client.subscribe([{ topic: 'market', assetIds: [1] }]);
     // @ts-expect-error a key the topic does not take

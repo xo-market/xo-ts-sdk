@@ -22,6 +22,9 @@ import { activityFixture, pageMeta } from './mockBackendData';
 // - `/market-activity`: the optional handshake, then `market_activity_connection_ack`;
 //   `market_activity_subscribe` emits `market_activity_snapshot` or `market_activity_error`
 //   plus an `exception`.
+// - `/` (the pulse topics): `connection_ack` once the connection is accepted; `subscribe` takes one
+//   topic and acknowledges `{ ok: true, room, ... }`, or `{ ok: false, error }` for one it does
+//   not know. A test sends the events with `conn.socket.emit`.
 //
 // Tests drive it through the hooks (`portfolioAuth`, `authDelayMs`, `onPortfolioSubscribe`,
 // ...) and read what each connection received.
@@ -29,6 +32,10 @@ import { activityFixture, pageMeta } from './mockBackendData';
 /** The backend's UUID check of `eventId`. */
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Whether a client event is a subscribe of one of the namespaces. */
+export const isSubscribe = (event: string): boolean =>
+  event === 'subscribe' || event.endsWith('_subscribe');
 
 export interface PortfolioUser {
   userId: number;
@@ -51,7 +58,7 @@ export interface Received {
 }
 
 export interface MockConnection {
-  readonly namespace: '/portfolio' | '/market-activity';
+  readonly namespace: '/portfolio' | '/market-activity' | '/';
   readonly socket: ServerSocket;
   readonly handshake: SeenHandshake;
   /** `performance.now()` of the server's `connection` event. */
@@ -85,7 +92,7 @@ export interface MockSocketBackend {
   readonly connections: readonly MockConnection[];
   /** Resolves with the next connection of `namespace` nobody has taken yet, in arrival order. */
   accept(
-    namespace?: '/portfolio' | '/market-activity',
+    namespace?: '/portfolio' | '/market-activity' | '/',
   ): Promise<MockConnection>;
   /**
    * `/portfolio`: decides each handshake from the token it carries. A string is a refusal
@@ -107,6 +114,8 @@ export interface MockSocketBackend {
   onPortfolioSubscribe: SubscribeHook | undefined;
   /** Runs before the default handling of `market_activity_subscribe`. */
   onMarketActivitySubscribe: SubscribeHook | undefined;
+  /** Runs before the default handling of `subscribe` on `/`. */
+  onPulseSubscribe: SubscribeHook | undefined;
   /** Replaces the `market_activity_connection_ack` payload (the default is the gateway's). */
   marketActivityAck:
     | ((conn: MockConnection, authenticated: boolean) => unknown)
@@ -312,6 +321,7 @@ export async function startSocketBackend(): Promise<MockSocketBackend> {
     authDelayMs: 20,
     onPortfolioSubscribe: undefined,
     onMarketActivitySubscribe: undefined,
+    onPulseSubscribe: undefined,
     marketActivityAck: undefined,
     marketActivityRows: undefined,
     portfolioRows: (filters) =>
@@ -365,7 +375,7 @@ export async function startSocketBackend(): Promise<MockSocketBackend> {
       viewer: undefined,
       subscribes: () =>
         received
-          .filter((entry) => entry.event.endsWith('_subscribe'))
+          .filter((entry) => isSubscribe(entry.event))
           .map((entry) => entry.payload),
       drop: () => socket.conn.close(),
     };
@@ -508,6 +518,50 @@ export async function startSocketBackend(): Promise<MockSocketBackend> {
           timestamp: new Date().toISOString(),
         },
       );
+    })();
+  });
+
+  io.of('/').on('connection', (socket) => {
+    const conn = record(socket, '/');
+
+    socket.on('subscribe', async (raw: unknown, ack: unknown) => {
+      const reply =
+        typeof ack === 'function' ? (ack as (v: unknown) => void) : undefined;
+      const hook = backend.onPulseSubscribe;
+      if (hook !== undefined && (await hook(conn, raw, reply)) === 'handled') {
+        return;
+      }
+      const body = (raw ?? {}) as Record<string, unknown>;
+      const room =
+        body.topic === 'pulse.board'
+          ? 'pulse:board'
+          : body.topic === 'pulse.series'
+            ? `pulse:series:${body.seriesSlug}`
+            : body.topic === 'feed_prices'
+              ? `feed_prices:${body.feedId}:${body.method ?? 'spot'}`
+              : undefined;
+      reply?.(
+        room === undefined
+          ? { ok: false, error: 'Invalid subscription request' }
+          : {
+              ok: true,
+              room,
+              topic: body.topic,
+              authenticated: true,
+              userId: 'anonymous',
+            },
+      );
+    });
+
+    void (async () => {
+      await sleepReal(delayOf(conn));
+      socket.emit('connection_ack', {
+        message: 'Connected',
+        clientId: socket.id,
+        authenticated: true,
+        isAdmin: false,
+        timestamp: new Date().toISOString(),
+      });
     })();
   });
 

@@ -110,6 +110,7 @@ const AREA_RULES: [AreaSlug, string[]][] = [
       'actions/events',
       'actions/catalog',
       'actions/marketData',
+      'actions/pulse',
       'models/market',
       'models/event',
       'models/catalog',

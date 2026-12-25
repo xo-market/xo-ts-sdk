@@ -37,9 +37,13 @@ import {
   type MarketActivityParams,
   OVERVIEW_SPEC,
   type OverviewParams,
+  type PULSE_FEED_POINTS_SPEC,
   type PULSE_LIST_SPEC,
+  type PULSE_ROUNDS_SPEC,
   type PULSE_STATS_SPEC,
+  type PulseFeedPointsParams,
   type PulseListParams,
+  type PulseRoundsParams,
   type PulseStatsParams,
   type SCOPED_MARKETS_SPEC,
   type ScopedMarketsParams,
@@ -124,6 +128,12 @@ describe('the spec of a params interface has exactly its keys', () => {
     expectTypeOf<keyof typeof PULSE_LIST_SPEC>().toEqualTypeOf<
       keyof PulseListParams
     >();
+    expectTypeOf<keyof typeof PULSE_ROUNDS_SPEC>().toEqualTypeOf<
+      keyof PulseRoundsParams
+    >();
+    expectTypeOf<keyof typeof PULSE_FEED_POINTS_SPEC>().toEqualTypeOf<
+      keyof PulseFeedPointsParams
+    >();
     expectTypeOf<keyof typeof OVERVIEW_SPEC>().toEqualTypeOf<
       keyof OverviewParams
     >();
@@ -165,12 +175,13 @@ describe('the spec of a params interface has exactly its keys', () => {
     >();
   });
 
-  test('the public portfolio spec is the portfolio spec without refresh and claimableFirst', () => {
+  test('the public portfolio spec is the portfolio spec without refresh, claimableFirst and categoryId', () => {
     expect(Object.keys(PORTFOLIO_SPEC).sort()).toEqual(
       [
         ...Object.keys(PUBLIC_PORTFOLIO_SPEC),
         'refresh',
         'claimableFirst',
+        'categoryId',
       ].sort(),
     );
   });

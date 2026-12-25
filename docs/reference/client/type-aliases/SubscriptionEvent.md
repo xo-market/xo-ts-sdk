@@ -5,7 +5,9 @@ type SubscriptionEvent =
   | MarketTopicEvent
   | UserEvent
   | PortfolioEvent
-  | ActivityEvent;
+  | ActivityEvent
+  | PulseEvent
+  | PulsePriceEvent;
 ```
 
 Any event a subscription delivers.
