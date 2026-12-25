@@ -37,7 +37,13 @@ import type {
 import { OrderbookClient } from '../../src/orderbook/client';
 import { RealtimeHub } from '../../src/realtime/merged';
 import { ReconnectingWs } from '../../src/realtime/reconnectingWs';
-import { pageMeta } from '../helpers/mockBackendData';
+import {
+  PULSE_FEED,
+  PULSE_SERIES_SLUG,
+  pageMeta,
+  pulseRoundFixture,
+  pulseRoundSlugOf,
+} from '../helpers/mockBackendData';
 import {
   CONDITION_A,
   CONDITION_B,
@@ -69,7 +75,7 @@ import {
 
 // `subscribe`: one handle over every live topic. A local `ws` server stands in for the order
 // book's /ws/market and /ws/user, an in-process Socket.IO server for the backend's
-// /portfolio and /market-activity, and msw for the token lookups of the market channel. No live
+// /portfolio, /market-activity and pulse topics, and msw for the token lookups of the market channel. No live
 // endpoint.
 
 const WsImpl = WsClient as unknown as typeof WebSocket;
@@ -930,6 +936,146 @@ describe('the portfolio and activity topics', () => {
   });
 });
 
+describe('the pulse and pulse_prices topics', () => {
+  test('rounds and prices in one handle, with no sign-in', async () => {
+    const r = await rig({ socket: true, signedIn: false });
+    const backend = r.backend as MockSocketBackend;
+    const log = watch(
+      await subscribe(r.ctx, [
+        { topic: 'pulse', seriesSlugs: [PULSE_SERIES_SLUG] },
+        { topic: 'pulse_prices', feedIds: [PULSE_FEED], method: 'twap_60s' },
+      ]),
+    );
+    await waitUntil(
+      () => backend.connections.filter((c) => c.subscribes()[0]).length === 2,
+      'both subscribes',
+    );
+    const connOf = (topic: string) =>
+      backend.connections.find(
+        (c) => (c.subscribes()[0] as { topic: string }).topic === topic,
+      )?.socket;
+    connOf('pulse.series')?.emit('pulse.round.resolved', {
+      seriesSlug: PULSE_SERIES_SLUG,
+      round: pulseRoundFixture(4),
+    });
+    connOf('pulse.series')?.emit('pulse.round.opened', {
+      seriesSlug: PULSE_SERIES_SLUG,
+      round: pulseRoundFixture(5),
+    });
+    connOf('feed_prices')?.emit('feed_prices', {
+      feedId: PULSE_FEED,
+      method: 'twap_60s',
+      ts: '2026-10-18T00:00:01.000Z',
+      value: '49635.5',
+    });
+    await waitUntil(() => log.events.length === 3, 'the events');
+    const ofTopic = (topic: string) =>
+      log.events.filter((event) => event.topic === topic);
+    expect(ofTopic('pulse')).toMatchObject([
+      {
+        type: 'round_resolved',
+        round: {
+          slug: pulseRoundSlugOf(4),
+          seriesSlug: PULSE_SERIES_SLUG,
+          status: 'resolved',
+          winningOutcome: 'up',
+        },
+        timestamp: Date.parse('2026-10-18T00:00:00.000Z'),
+      },
+      {
+        type: 'round_opened',
+        round: {
+          slug: pulseRoundSlugOf(5),
+          openingPrice: '49634.451367690740432896',
+        },
+        timestamp: Date.parse('2026-10-18T00:00:00.000Z'),
+      },
+    ]);
+    expect(ofTopic('pulse_prices')).toEqual([
+      {
+        topic: 'pulse_prices',
+        type: 'price',
+        feedId: PULSE_FEED,
+        method: 'twap_60s',
+        price: '49635.5',
+        timestamp: Date.parse('2026-10-18T00:00:01.000Z'),
+      },
+    ]);
+    expect(wireStyleKeys(log.events)).toEqual([]);
+    expect(log.errors).toEqual([]);
+  });
+
+  test('the specs of a topic are merged: a spec for every series covers the others', async () => {
+    const r = await rig({ socket: true, signedIn: false });
+    const backend = r.backend as MockSocketBackend;
+    watch(
+      await subscribe(r.ctx, [
+        { topic: 'pulse', seriesSlugs: [PULSE_SERIES_SLUG] },
+        { topic: 'pulse' },
+        { topic: 'pulse', seriesSlugs: ['eth-updown-15m'] },
+        { topic: 'pulse_prices', feedIds: [PULSE_FEED] },
+        { topic: 'pulse_prices', feedIds: [PULSE_FEED], method: 'spot' },
+        { topic: 'pulse_prices', feedIds: [PULSE_FEED], method: 'twap_60s' },
+      ]),
+    );
+    const sent = () => backend.connections.flatMap((c) => c.subscribes());
+    await waitUntil(() => sent().length >= 3, 'the subscribes');
+    await settle();
+    expect(backend.connections).toHaveLength(2);
+    expect(sent()).toHaveLength(3);
+    expect(sent()).toEqual(
+      expect.arrayContaining([
+        { topic: 'pulse.board' },
+        { topic: 'feed_prices', feedId: PULSE_FEED, method: 'spot' },
+        { topic: 'feed_prices', feedId: PULSE_FEED, method: 'twap_60s' },
+      ]),
+    );
+  });
+
+  test('a price that arrives again or late is left out, for its feed and method only', async () => {
+    const r = await rig({ socket: true, signedIn: false });
+    const log = watch(
+      await subscribe(r.ctx, [
+        { topic: 'pulse_prices', feedIds: [PULSE_FEED, 'crypto.eth.usd'] },
+      ]),
+    );
+    const conn = await (r.backend as MockSocketBackend).accept('/');
+    await nthSubscribe(conn, 2);
+    const send = (second: number, value: string, feedId = PULSE_FEED) =>
+      conn.socket.emit('feed_prices', {
+        feedId,
+        method: 'spot',
+        ts: `2026-10-18T00:00:0${second}.000Z`,
+        value,
+      });
+    send(2, '1');
+    send(2, '1');
+    send(1, '2');
+    send(1, '3', 'crypto.eth.usd');
+    send(3, '4');
+    await waitUntil(
+      () => log.events.some((e) => e.type === 'price' && e.price === '4'),
+      'the last price',
+    );
+    expect(log.events.map((e) => e.type === 'price' && e.price)).toEqual([
+      '1',
+      '3',
+      '4',
+    ]);
+  });
+
+  test('a drop names the topic that came back', async () => {
+    const r = await rig({ socket: true, signedIn: false });
+    const log = watch(await subscribe(r.ctx, [{ topic: 'pulse' }]));
+    const conn = await (r.backend as MockSocketBackend).accept('/');
+    await nthSubscribe(conn);
+    await settle();
+    conn.drop();
+    await waitUntil(() => log.reconnected === 1, 'reconnected');
+    expect(log.reconnectedTopics).toEqual(['pulse']);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // What is refused
 // ---------------------------------------------------------------------------
@@ -994,6 +1140,27 @@ describe('what subscribe refuses, before anything connects', () => {
       'a market id that is not one',
       [{ topic: 'activity', marketId: '0' }],
       'marketId',
+    ],
+    [
+      'a series that is no slug',
+      [{ topic: 'pulse', seriesSlugs: ['BTC 5m'] }],
+      'seriesSlugs.0 must be a series slug',
+    ],
+    [
+      'no series in the list',
+      [{ topic: 'pulse', seriesSlugs: [] }],
+      'seriesSlugs must have at least one id',
+    ],
+    ['prices without feeds', [{ topic: 'pulse_prices' }], 'feedIds'],
+    [
+      'a feed that is no id',
+      [{ topic: 'pulse_prices', feedIds: ['BTC'] }],
+      'feedIds.0 must be a feed id',
+    ],
+    [
+      'a price method that is none',
+      [{ topic: 'pulse_prices', feedIds: [PULSE_FEED], method: 'median' }],
+      'method',
     ],
     [
       'detail, which the portfolio topic does not take',

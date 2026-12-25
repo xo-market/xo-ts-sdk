@@ -10,6 +10,7 @@ import {
 import type { Subscription } from '../../src/realtime/subscription';
 import { fixtures as accountFixtures } from './mockAccountData';
 import {
+  isSubscribe,
   type MockConnection,
   type MockSocketBackend,
   startSocketBackend,
@@ -179,15 +180,11 @@ export async function nthSubscribe(
   timeoutMs = 4_000,
 ): Promise<{ payload: unknown; at: number }> {
   await waitUntil(
-    () =>
-      conn.received.filter((entry) => entry.event.endsWith('_subscribe'))
-        .length >= n,
+    () => conn.received.filter((entry) => isSubscribe(entry.event)).length >= n,
     `subscribe #${n}`,
     timeoutMs,
   );
-  const entry = conn.received.filter((e) => e.event.endsWith('_subscribe'))[
-    n - 1
-  ];
+  const entry = conn.received.filter((e) => isSubscribe(e.event))[n - 1];
   return { payload: entry?.payload, at: entry?.at ?? 0 };
 }
 

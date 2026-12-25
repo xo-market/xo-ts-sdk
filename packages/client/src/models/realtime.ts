@@ -17,6 +17,10 @@ import type {
   MarketActivitySnapshotEvent as RawActivitySnapshot,
   PortfolioSnapshotEvent as RawPortfolioSnapshot,
 } from '../realtime/socketioEvents';
+import type {
+  PulsePriceChannelEvent as RawPulsePrice,
+  PulseRoundChannelEvent as RawPulseRoundEvent,
+} from '../realtime/socketioPulse';
 import { type Position, toPosition, toPositions } from './account';
 import {
   addressOf,
@@ -29,6 +33,7 @@ import {
 import type { OrderSide, OrderType } from './enums';
 import { type MarketTrade, toMarketTrade } from './marketData';
 import type { PriceLevel } from './orderBook';
+import { type PulsePriceMethod, type PulseRound, toPulseRound } from './pulse';
 import type { TraderSide, TradeStatus } from './trades';
 
 // The events a subscription delivers, one family per topic, and the handle that delivers them.
@@ -39,8 +44,17 @@ import type { TraderSide, TradeStatus } from './trades';
 // The handle
 // ---------------------------------------------------------------------------
 
-/** A topic of a subscription: `'market'`, `'user'`, `'portfolio'` or `'activity'`. */
-export type SubscriptionTopic = 'market' | 'user' | 'portfolio' | 'activity';
+/**
+ * A topic of a subscription: `'market'`, `'user'`, `'portfolio'`, `'activity'`, `'pulse'` or
+ * `'pulse_prices'`.
+ */
+export type SubscriptionTopic =
+  | 'market'
+  | 'user'
+  | 'portfolio'
+  | 'activity'
+  | 'pulse'
+  | 'pulse_prices';
 
 /** What a `'reconnected'` listener of a {@link SubscriptionHandle} receives. */
 export type ReconnectedInfo = {
@@ -408,12 +422,65 @@ export type ActivityEvent = {
   timestamp: number;
 };
 
+/** `round_opened`: a pulse round began to run, and its `openingPrice` is known. */
+export type PulseRoundOpenedEvent = {
+  /** `'pulse'`. */
+  topic: 'pulse';
+  /** `'round_opened'`. */
+  type: 'round_opened';
+  /** The round. It is the `liveRound` of its series now. */
+  round: PulseRound;
+  /** When the round started, in Unix milliseconds. */
+  timestamp: number;
+};
+
+/**
+ * `round_resolved`: the winner of a pulse round is known. The winnings can be redeemed once the
+ * market has settled, a few seconds later.
+ */
+export type PulseRoundResolvedEvent = {
+  /** `'pulse'`. */
+  topic: 'pulse';
+  /** `'round_resolved'`. */
+  type: 'round_resolved';
+  /** The round. It is the `previousRound` of its series now. */
+  round: PulseRound;
+  /** When the round ended, in Unix milliseconds. */
+  timestamp: number;
+};
+
+/**
+ * An event of the `pulse` topic. At the end of a round, its `round_resolved` and the
+ * `round_opened` of the next round arrive about a second later, in either order, and an event can
+ * arrive twice: tell rounds apart by `round.slug`. When `round.outcomes` is `null`, read the round
+ * again with `fetchPulseRound`: its tokens were not known yet.
+ */
+export type PulseEvent = PulseRoundOpenedEvent | PulseRoundResolvedEvent;
+
+/** `price`: a new price of a feed the pulse rounds settle on, about one a second. */
+export type PulsePriceEvent = {
+  /** `'pulse_prices'`. */
+  topic: 'pulse_prices';
+  /** `'price'`. */
+  type: 'price';
+  /** The feed's id, such as `crypto.btc.usd`. */
+  feedId: string;
+  /** Which price of the feed it is. */
+  method: PulsePriceMethod;
+  /** The price in dollars. */
+  price: DecimalString;
+  /** When the price was taken, in Unix milliseconds. */
+  timestamp: number;
+};
+
 /** Any event a subscription delivers. */
 export type SubscriptionEvent =
   | MarketTopicEvent
   | UserEvent
   | PortfolioEvent
-  | ActivityEvent;
+  | ActivityEvent
+  | PulseEvent
+  | PulsePriceEvent;
 
 // ---------------------------------------------------------------------------
 // Mappers
@@ -672,5 +739,45 @@ export function toActivityEvent(raw: RawActivitySnapshot): ActivityEvent {
       .map((row) => toMarketTrade(row, marketId))
       .filter((trade): trade is MarketTrade => trade !== undefined),
     timestamp: millisecondsOf(raw.emittedAt, 'emittedAt'),
+  };
+}
+
+/**
+ * Maps a round event of the pulse channel.
+ *
+ * @throws {UnexpectedResponseError} When the time of the round cannot be read.
+ * @internal
+ */
+export function toPulseEvent(raw: RawPulseRoundEvent): PulseEvent {
+  const round = toPulseRound(raw.round, raw.seriesSlug);
+  return raw.type === 'pulse.round.opened'
+    ? {
+        topic: 'pulse',
+        type: 'round_opened',
+        round,
+        timestamp: millisecondsOf(round.startDate, 'round.startsAt'),
+      }
+    : {
+        topic: 'pulse',
+        type: 'round_resolved',
+        round,
+        timestamp: millisecondsOf(round.endDate, 'round.endsAt'),
+      };
+}
+
+/**
+ * Maps a price of the pulse price channel.
+ *
+ * @throws {UnexpectedResponseError} When its time cannot be read.
+ * @internal
+ */
+export function toPulsePriceEvent(raw: RawPulsePrice): PulsePriceEvent {
+  return {
+    topic: 'pulse_prices',
+    type: 'price',
+    feedId: raw.feedId,
+    method: raw.method,
+    price: raw.value,
+    timestamp: millisecondsOf(raw.ts, 'ts'),
   };
 }

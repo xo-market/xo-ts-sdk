@@ -4685,13 +4685,17 @@ spec names a topic:
 - `portfolio`: the account's positions each time they change, as `listPositions` lists
   them, in the first 100 markets of the account.
 - `activity`: the newest fills of one market, by XO's id for it (`marketId`).
+- `pulse`: the pulse rounds, each time one opens (`round_opened`) or resolves
+  (`round_resolved`): of every series, or of the ones named (`seriesSlugs`).
+- `pulse_prices`: the live prices the pulse rounds settle on, about one a second for each
+  feed (`feedIds`, the `feedId` of a series) at one `method` (its `priceMethod`).
 
 The handle's loop yields the events of every topic, in the order they arrive, narrowed to
 the topics asked for. A stream reconnects by itself but does not replay what it missed. The
 handle's `'reconnected'` (`{ topic }`) and its errors (`error.topic`) name the topic they
 concern: on `'reconnected'` and on `ws_events_dropped`, re-read the state of the topic named
 (`listOpenOrders` for `user`, `fetchOrderBooks` for `market`, `listPositions` for
-`portfolio`). `subscription_overflow` names no topic: re-read every one. A topic that stops
+`portfolio`, `fetchPulseBoard` for `pulse`, `fetchPulsePrices` for `pulse_prices`). `subscription_overflow` names no topic: re-read every one. A topic that stops
 for good says so on `'error'` and the others go on. [close](#close) and
 [endAuthentication](#endauthentication) close every handle: its loop ends and its `'closed'` fires.
 

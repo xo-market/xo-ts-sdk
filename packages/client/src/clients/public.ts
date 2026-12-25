@@ -1558,6 +1558,10 @@ export interface PublicClient {
    *   event comes for each token when the subscription opens and after each reconnect.
    * - `activity`: the newest fills of one market, by XO's id for it (`marketId`, the `id` of a
    *   `Market`), each time it trades.
+   * - `pulse`: the pulse rounds, each time one opens (`round_opened`) or resolves
+   *   (`round_resolved`): of every series, or of the ones named (`seriesSlugs`).
+   * - `pulse_prices`: the live prices the pulse rounds settle on, about one a second for each
+   *   feed (`feedIds`, the `feedId` of a series) at one `method` (its `priceMethod`).
    *
    * The account's topics, `user` (its orders and trades) and `portfolio` (its positions), need a
    * client signed in with a wallet, from `createSecureClient`. The specs of the `market` topic
@@ -1568,7 +1572,8 @@ export interface PublicClient {
    * but does not replay what it missed. The handle's `'reconnected'` (`{ topic }`) and its
    * errors (`error.topic`) name the topic they concern: on `'reconnected'` and on
    * `ws_events_dropped`, re-read the state of the topic named (`fetchOrderBooks` for `market`;
-   * the next `activity` event is whole again). `subscription_overflow` names no topic: re-read
+   * the next `activity` event is whole again; `fetchPulseBoard` for `pulse`, `fetchPulsePrices`
+   * for `pulse_prices`, whose first event is the next one that happens). `subscription_overflow` names no topic: re-read
    * every one. Close the handle when you are done; {@link closeSubscriptions} closes every
    * handle of the client.
    *

@@ -29,7 +29,7 @@ export interface PulseRound {
   tokens: { up: string; down: string } | null;
 }
 
-const roundSchema = (obj: ObjFactory, enumOf: EnumFactory) =>
+export const pulseRoundSchema = (obj: ObjFactory, enumOf: EnumFactory) =>
   obj({
     slug: z.string(),
     conditionId: z.string().nullable(),
@@ -86,8 +86,8 @@ export const PulseBoardSchema = defineSchema<{ series: PulseBoardSeries[] }>(
       series: z.array(
         obj({
           ...infoFields(enumOf),
-          live: roundSchema(obj, enumOf).nullable(),
-          previous: roundSchema(obj, enumOf).nullable(),
+          live: pulseRoundSchema(obj, enumOf).nullable(),
+          previous: pulseRoundSchema(obj, enumOf).nullable(),
         }),
       ),
     }),
@@ -111,9 +111,9 @@ export const PulseSeriesSchema = defineSchema<PulseSeries>((obj, enumOf) =>
     kind: z.string(),
     name: z.string(),
     status: enumOf(['active', 'paused', 'disabled']),
-    past: z.array(roundSchema(obj, enumOf)),
-    live: roundSchema(obj, enumOf).nullable(),
-    upcoming: z.array(roundSchema(obj, enumOf)),
+    past: z.array(pulseRoundSchema(obj, enumOf)),
+    live: pulseRoundSchema(obj, enumOf).nullable(),
+    upcoming: z.array(pulseRoundSchema(obj, enumOf)),
   }),
 );
 
@@ -128,7 +128,7 @@ export const PulseEventsSchema = defineSchema<PulseEvents>((obj, enumOf) =>
   obj({
     kind: z.string(),
     seriesSlug: z.string(),
-    rounds: z.array(roundSchema(obj, enumOf)),
+    rounds: z.array(pulseRoundSchema(obj, enumOf)),
   }),
 );
 
@@ -146,7 +146,7 @@ export const PulseEventSchema = defineSchema<PulseEvent>((obj, enumOf) =>
     kind: z.string(),
     seriesSlug: z.string(),
     series: obj(infoFields(enumOf)).nullable(),
-    round: roundSchema(obj, enumOf),
+    round: pulseRoundSchema(obj, enumOf),
   }),
 );
 

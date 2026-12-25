@@ -3,7 +3,10 @@
 ```ts
 type PublicSubscriptionSpec = 
   | MarketSubscriptionSpec
-  | ActivitySubscriptionSpec;
+  | ActivitySubscriptionSpec
+  | PulseSubscriptionSpec
+  | PulsePricesSubscriptionSpec;
 ```
 
-The topics a client without a wallet can subscribe to: `market` and `activity`.
+The topics a client without a wallet can subscribe to: `market`, `activity`, `pulse` and
+`pulse_prices`.
