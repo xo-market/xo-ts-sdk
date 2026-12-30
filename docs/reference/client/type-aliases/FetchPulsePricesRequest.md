@@ -21,7 +21,7 @@ The feeds to read, from 1 to 20: the `feedId` of each series.
 ### method?
 
 ```ts
-method?: string;
+method?: "spot" | "twap_60s";
 ```
 
 Which price of the feeds to read: the `priceMethod` of the series, so that the prices are the

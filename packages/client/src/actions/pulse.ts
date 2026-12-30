@@ -30,6 +30,7 @@ import {
   toPulseRoundDetails,
   toPulseSeries,
 } from '../models/pulse';
+import { PULSE_PRICE_METHODS } from '../realtime/socketioPulse';
 import { fields, invalidCursor, parseInput } from './internal';
 
 // The pulse series: every running one with its live round, one series, its rounds, one round,
@@ -215,7 +216,7 @@ export type ListPulseRoundsRequest = {
   startAfter?: Date;
   /**
    * Only rounds that start before this time, at most 31 days after `startAfter`. A day from now
-   * when it is left out.
+   * when it is left out, so a `startAfter` more than 30 days ago needs it.
    */
   startBefore?: Date;
   /** How many rounds a page holds, from 1 to 200. 50 when it is left out. */
@@ -274,6 +275,8 @@ export const ListPulseRoundsError = makeErrorGuard(
 
 const DEFAULT_ROUNDS = 50;
 const DAY_MS = 86_400_000;
+/** The longest range the service reads. */
+const MAX_RANGE_DAYS = 31;
 
 /** The range of start times a page reads, as ISO 8601 times. */
 interface RoundRange {
@@ -313,6 +316,16 @@ export function listPulseRounds(
   const call = parseRequestOptions(options);
   const { seriesSlug, status, startAfter, startBefore } = input;
   const limit = input.pageSize ?? DEFAULT_ROUNDS;
+  if (startAfter !== undefined) {
+    // Without an end, the service reads to a day from now.
+    const end = startBefore?.getTime() ?? ctx.clock.nowSec() * 1000 + DAY_MS;
+    if (end - startAfter.getTime() > MAX_RANGE_DAYS * DAY_MS) {
+      throw new UserInputError(
+        `listPulseRounds: startAfter and startBefore can be at most ${MAX_RANGE_DAYS} days apart; without startBefore, the range ends a day from now`,
+        { code: 'invalid_input' },
+      );
+    }
+  }
 
   /** Where the whole list begins: the caller's time, else the service's own default. */
   function earliest(): string {
@@ -372,7 +385,7 @@ export type FetchPulsePricesRequest = {
    * Which price of the feeds to read: the `priceMethod` of the series, so that the prices are the
    * ones its rounds settle on. `spot` when it is left out.
    */
-  method?: string;
+  method?: 'spot' | 'twap_60s';
   /**
    * The first time to read, at most 25 hours ago for one feed and 55 minutes ago for several. 90
    * seconds ago when it is left out.
@@ -392,7 +405,7 @@ const FetchPulsePricesSchema = z.strictObject({
     )
     .min(1, { error: FEED_IDS })
     .max(PULSE_FEEDS_MAX, { error: FEED_IDS }),
-  method: fields.text('a price method, such as spot or twap_60s').optional(),
+  method: fields.oneOf(PULSE_PRICE_METHODS).optional(),
   startAfter: fields.date().optional(),
 });
 

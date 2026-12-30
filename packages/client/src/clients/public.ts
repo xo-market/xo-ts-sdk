@@ -733,8 +733,8 @@ export interface PublicClient {
    * @param options - Cancel, timeout and retries of each request.
    * @throws {ListPulseRoundsError} `invalid_input` for a request that is not valid,
    *   `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page of
-   *   this list, a 404 {@link RequestRejectedError} when there is no such series, a 400 one for a
-   *   range longer than 31 days, and the read errors when a page fails.
+   *   this list, a 404 {@link RequestRejectedError} when there is no such series, and the read
+   *   errors when a page fails.
    * @example
    * const rounds = client.listPulseRounds({ seriesSlug: 'eth-updown-15m', status: 'resolved' });
    * const page = await rounds.firstPage();
@@ -755,13 +755,13 @@ export interface PublicClient {
    * @param request - The feeds, the price and the first time. See {@link FetchPulsePricesRequest}.
    * @param options - Cancel, timeout and retries of the request.
    * @throws {FetchPulsePricesError} `invalid_input` for a request that is not valid,
-   *   `invalid_request_options` for bad options, a 400 {@link RequestRejectedError} for a price that
-   *   does not exist or a time too far back, and the read errors when the request fails.
+   *   `invalid_request_options` for bad options, a 400 {@link RequestRejectedError} for a time too
+   *   far back, and the read errors when the request fails.
    * @example
    * const series = await client.fetchPulseSeries({ slug: 'btc-updown-5m' });
    * const [prices] = await client.fetchPulsePrices({
    *   feedIds: [series.feedId],
-   *   method: series.priceMethod ?? undefined,
+   *   method: series.priceMethod === 'twap_60s' ? 'twap_60s' : 'spot',
    * });
    * console.log(prices?.points?.at(-1)?.price);
    */

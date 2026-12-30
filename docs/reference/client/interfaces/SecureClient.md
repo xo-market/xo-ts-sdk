@@ -1632,8 +1632,8 @@ There is one price a second, and fewer for a long range. The feeds come in the o
 #### Throws
 
 `invalid_input` for a request that is not valid,
-  `invalid_request_options` for bad options, a 400 [RequestRejectedError](../classes/RequestRejectedError.md) for a price that
-  does not exist or a time too far back, and the read errors when the request fails.
+  `invalid_request_options` for bad options, a 400 [RequestRejectedError](../classes/RequestRejectedError.md) for a time too
+  far back, and the read errors when the request fails.
 
 #### Example
 
@@ -1641,7 +1641,7 @@ There is one price a second, and fewer for a long range. The feeds come in the o
 const series = await client.fetchPulseSeries({ slug: 'btc-updown-5m' });
 const [prices] = await client.fetchPulsePrices({
   feedIds: [series.feedId],
-  method: series.priceMethod ?? undefined,
+  method: series.priceMethod === 'twap_60s' ? 'twap_60s' : 'spot',
 });
 console.log(prices?.points?.at(-1)?.price);
 ```
@@ -3440,8 +3440,8 @@ Nothing is requested until the list is read. A bad request or option throws at o
 
 `invalid_input` for a request that is not valid,
   `invalid_request_options` for bad options, `invalid_cursor` for a cursor that is not a page of
-  this list, a 404 [RequestRejectedError](../classes/RequestRejectedError.md) when there is no such series, a 400 one for a
-  range longer than 31 days, and the read errors when a page fails.
+  this list, a 404 [RequestRejectedError](../classes/RequestRejectedError.md) when there is no such series, and the read
+  errors when a page fails.
 
 #### Example
 

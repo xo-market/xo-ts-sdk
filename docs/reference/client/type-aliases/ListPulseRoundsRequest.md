@@ -46,7 +46,7 @@ startBefore?: Date;
 ```
 
 Only rounds that start before this time, at most 31 days after `startAfter`. A day from now
-when it is left out.
+when it is left out, so a `startAfter` more than 30 days ago needs it.
 
 ***
 

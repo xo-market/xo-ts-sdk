@@ -251,6 +251,24 @@ describe('listPulseRounds', () => {
     expect(queries(r)[0]?.from).toBe('2026-10-17T00:00:00.000Z');
   });
 
+  test.each([
+    [
+      'with an end',
+      {
+        startAfter: new Date('2026-08-01T00:00:00.000Z'),
+        startBefore: new Date('2026-09-01T00:00:00.000Z'),
+      },
+    ],
+    ['without an end', { startAfter: new Date('2026-09-18T00:00:00.000Z') }],
+  ])('a range of exactly 31 days is sent, %s', async (_name, range) => {
+    const r = actionRig(server);
+    await listPulseRounds(r.ctx, {
+      seriesSlug: PULSE_SERIES_SLUG,
+      ...range,
+    }).firstPage();
+    expect(queries(r)[0]?.from).toBe(range.startAfter.toISOString());
+  });
+
   test('from(nextCursor) resumes with the range the walk began with', async () => {
     const r = actionRig(server);
     const list = listPulseRounds(r.ctx, {
@@ -309,6 +327,19 @@ describe('listPulseRounds', () => {
         startAfter: new Date(1000),
         startBefore: new Date(1000),
       },
+    ],
+    [
+      'a range over 31 days',
+      {
+        seriesSlug: 'x',
+        startAfter: new Date('2026-08-01T00:00:00.000Z'),
+        startBefore: new Date('2026-09-01T00:00:00.001Z'),
+      },
+    ],
+    [
+      // The clock of the rig is 2026-10-18T00:00Z, and the range ends a day later.
+      'a start over 30 days ago without an end',
+      { seriesSlug: 'x', startAfter: new Date('2026-09-17T23:59:59.999Z') },
     ],
   ])('%s is invalid_input at once', (_name, request) => {
     const r = actionRig(server);
@@ -405,15 +436,6 @@ describe('fetchPulsePrices', () => {
     expect(prices?.method).toBe('spot');
   });
 
-  test('a price method that does not exist is a 400', async () => {
-    const r = actionRig(server);
-    expect(
-      await caught(() =>
-        fetchPulsePrices(r.ctx, { feedIds: [PULSE_FEED], method: 'median' }),
-      ),
-    ).toSatisfy(rejectedWith(400));
-  });
-
   test.each([
     ['no request', undefined],
     ['no feed', { feedIds: [] }],
@@ -421,6 +443,7 @@ describe('fetchPulsePrices', () => {
     ['two feeds in one id', { feedIds: ['a,b'] }],
     ['an empty id', { feedIds: [''] }],
     ['an unknown key', { feedIds: [PULSE_FEED], from: new Date() }],
+    ['an unknown price method', { feedIds: [PULSE_FEED], method: 'twap60' }],
   ])('%s is invalid_input, and nothing is sent', async (_name, request) => {
     const r = actionRig(server);
     const error = await caught(() => fetchPulsePrices(r.ctx, request as never));
