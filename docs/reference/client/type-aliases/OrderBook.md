@@ -52,6 +52,17 @@ A short fingerprint of the book that changes when the book does.
 
 ***
 
+### lastUpdateId
+
+```ts
+lastUpdateId: number | null;
+```
+
+The market's book version this book was read at, or `null` for a market that never
+changed. A streamed `price_change` whose `prevFinalUpdateId` equals it continues this book.
+
+***
+
 ### market
 
 ```ts

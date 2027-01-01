@@ -38,6 +38,11 @@ function raw(patch: Record<string, unknown> = {}): RawOrderBook {
 }
 
 describe('toOrderBook', () => {
+  test('lastUpdateId is the book version, and null for 0', () => {
+    expect(toOrderBook(raw()).lastUpdateId).toBe(42);
+    expect(toOrderBook(raw({ last_update_id: 0 })).lastUpdateId).toBeNull();
+  });
+
   test('has camelCase keys and the fields of the model, nothing else', () => {
     const book = toOrderBook(raw());
 
@@ -46,6 +51,7 @@ describe('toOrderBook', () => {
       'assetId',
       'bids',
       'hash',
+      'lastUpdateId',
       'market',
       'minimumOrderSize',
       'minimumTickSize',

@@ -41,10 +41,10 @@ The best bid after the change. `null` when there is none.
 ### hash
 
 ```ts
-hash: string;
+hash: string | null;
 ```
 
-The fingerprint of the token's book after the change.
+A fingerprint of the change. `null` with `deltasOnly`, which does not send it.
 
 ***
 

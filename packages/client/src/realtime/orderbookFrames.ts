@@ -52,9 +52,11 @@ export interface BookLevel {
 }
 
 /**
- * `book`: the full depth of one outcome token. Sent for each token
- * on subscribe (`initialDump`, the default), and for both tokens of the market after every
- * placement, cancel and fill, so a book kept from these events heals itself on the next one.
+ * `book`: the full depth of one outcome token. Sent for each token on subscribe
+ * (`initialDump`, the default) and for both tokens of the market after every fill. Without
+ * `deltasOnly` it is also sent after every placement and cancel, so a book kept from these
+ * events heals itself on the next one. With `deltasOnly` it is sent after a broadcast lag
+ * instead (both tokens of the market whose stream lagged).
  *
  * Timestamp: milliseconds, except the books sent for a fill, which carry the fill's time in
  * seconds.
@@ -70,8 +72,9 @@ export interface BookEvent extends Stamped {
   /** A digest of the levels and the timestamp: it changes when the book does. */
   hash: string;
   /**
-   * The market's book version this depth was read at; `0` means none. Absent on the
-   * snapshots sent on subscribe.
+   * The market's book version this depth was read at: a `price_change` whose
+   * `prev_final_update_id` equals it continues this book. `0` means unanchored (a market that
+   * never changed). Optional: an older gateway leaves it out.
    */
   last_update_id?: number;
 }
@@ -84,7 +87,11 @@ export interface PriceChange {
   /** The size now resting at this price; `"0"` when the level is gone. */
   size: DecimalString;
   side: Side | (string & {});
-  hash: string;
+  /**
+   * A digest of the frame's timestamp, not of the book. Absent with `deltasOnly`, where it is
+   * not sent.
+   */
+  hash?: string;
   /** The best bid after the change, `""` when there is none. */
   best_bid: DecimalString;
   /** The best ask after the change, `""` when there is none. */
@@ -92,13 +99,25 @@ export interface PriceChange {
 }
 
 /**
- * `price_change`: level changes from a placement or a cancel, one entry per outcome.
- * Timestamp: milliseconds.
+ * `price_change`: level changes from a placement or a cancel, one entry per outcome. With
+ * `deltasOnly`, only the subscribed outcomes' entries are sent, and the changes already queued
+ * for one market arrive merged in one frame, in order (a level that changed twice is listed
+ * twice). Timestamp: milliseconds (a merged frame's is its last entry's).
+ *
+ * The three update ids are the market's book-version block for the change; `0` means absent,
+ * and all three are `0` for a change that cannot be chained. Optional: an older gateway leaves
+ * them out.
  */
 export interface PriceChangeEvent extends Stamped {
   type: 'price_change';
   market: string;
   price_changes: PriceChange[];
+  /** The first book version of the change (`U`). */
+  first_update_id?: number;
+  /** The book version after the change (`u`). */
+  final_update_id?: number;
+  /** The book version just before the change (`pu`): a book at this version can take it. */
+  prev_final_update_id?: number;
 }
 
 /**
@@ -392,6 +411,9 @@ const digits = z.string().regex(/^\d+$/, 'expected a string of digits');
 const sides = ['BUY', 'SELL'] as const;
 const outcomes = ['YES', 'NO'] as const;
 
+/** A book version: the gateway prints it as a JSON number, `0` when absent. */
+const updateId = z.number().int().nonnegative();
+
 const level = (obj: ObjFactory) => obj({ price: text, size: text });
 
 const BookSchema = defineSchema<Wire<BookEvent>>((obj) =>
@@ -403,7 +425,7 @@ const BookSchema = defineSchema<Wire<BookEvent>>((obj) =>
     asks: z.array(level(obj)),
     timestamp: digits,
     hash: text,
-    last_update_id: z.number().int().nonnegative().optional(),
+    last_update_id: updateId.optional(),
   }),
 );
 
@@ -417,12 +439,15 @@ const PriceChangeSchema = defineSchema<Wire<PriceChangeEvent>>((obj, enumOf) =>
         price: text,
         size: text,
         side: enumOf(sides),
-        hash: text,
+        hash: text.optional(),
         best_bid: text,
         best_ask: text,
       }),
     ),
     timestamp: digits,
+    first_update_id: updateId.optional(),
+    final_update_id: updateId.optional(),
+    prev_final_update_id: updateId.optional(),
   }),
 );
 

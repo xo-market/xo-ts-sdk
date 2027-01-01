@@ -529,6 +529,27 @@ describe('market channel: subscribe frames', () => {
     expect(r.market.calls).toEqual([]);
   });
 
+  test('deltasOnly: the first frame of every connection asks for snapshots on subscribe only; later subscribes leave it out', async () => {
+    const r = await rig();
+    watch(
+      r.rt.marketChannel({ conditionIds: [CONDITION_A], deltasOnly: true }),
+    );
+    const conn = await r.server.accept();
+    expect(await firstFrame(conn)).toEqual({
+      type: 'market',
+      assets_ids: [TOKEN_YES, TOKEN_NO],
+      initial_dump: true,
+      custom_feature_enabled: false,
+      snapshots: 'on_subscribe',
+    });
+    expect(() =>
+      r.rt.marketChannel({
+        conditionIds: [CONDITION_A],
+        deltasOnly: 'yes' as never,
+      }),
+    ).toThrow(UserInputError);
+  });
+
   test('a market whose tokens cannot be looked up is subscribed by condition id, with one ws_tokens_unresolved error', async () => {
     const r = await rig();
     const unknown = `0x${'cd'.repeat(32)}`;
@@ -1217,6 +1238,43 @@ describe('frames', () => {
     await firstFrame(conn);
     return { r, log, conn };
   }
+
+  test('a deltas-only price_change parses: no hash, the update ids kept, also with strictResponses', async () => {
+    for (const strictResponses of [false, true]) {
+      const { log, conn } = await marketConn({ strict: strictResponses });
+      const frame = {
+        event_type: 'price_change',
+        market: CONDITION_A,
+        price_changes: [
+          {
+            asset_id: TOKEN_YES,
+            price: '0.55',
+            size: '100',
+            side: 'BUY',
+            best_bid: '0.55',
+            best_ask: '0.56',
+          },
+        ],
+        timestamp: MS,
+        first_update_id: 7,
+        final_update_id: 9,
+        prev_final_update_id: 6,
+      };
+      sendFrame(conn, frame);
+      await waitUntil(() => log.events.length === 1, 'the price change');
+      expect(log.errors).toEqual([]);
+      expect(log.events[0]).toEqual({
+        type: 'price_change',
+        market: CONDITION_A,
+        price_changes: frame.price_changes,
+        first_update_id: 7,
+        final_update_id: 9,
+        prev_final_update_id: 6,
+        timestamp: Number(MS),
+        rawTimestamp: MS,
+      });
+    }
+  });
 
   test('every market event_type parses to its event: event_type becomes type, the gateway field names stay', async () => {
     const { log, conn } = await marketConn();
