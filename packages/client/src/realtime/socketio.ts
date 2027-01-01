@@ -34,16 +34,32 @@ import {
   PortfolioSummarySnapshotSchema,
   portfolioSubscribePayload,
 } from './socketioEvents';
+import {
+  PulseConnectionAckSchema,
+  type PulsePriceChannelEvent,
+  PulsePriceEventSchema,
+  type PulsePricesChannelOptions,
+  type PulseRoundChannelEvent,
+  PulseRoundEventSchema,
+  type PulseRoundsChannelOptions,
+  pulsePricesPayloads,
+  pulseRoundsPayloads,
+} from './socketioPulse';
 import { Subscription } from './subscription';
 
 export type {
   MarketActivityChannelEvent,
   PortfolioChannelEvent,
 } from './socketioEvents';
+export type {
+  PulsePriceChannelEvent,
+  PulseRoundChannelEvent,
+} from './socketioPulse';
 
 // The backend's Socket.IO channels: `/portfolio` (the account's positions, auth
-// required) and `/market-activity` (a market's trades, auth optional), as Subscriptions.
-// The events, the schemas and the filters are in socketioEvents.ts.
+// required), `/market-activity` (a market's trades, auth optional) and the pulse rounds and
+// prices (the default namespace, public), as Subscriptions. The events, the schemas and the
+// filters are in socketioEvents.ts and socketioPulse.ts.
 //
 // Backend facts this file relies on:
 // - The key is read from `query.token`, `auth.token` or `Authorization`. The SDK sends it in
@@ -61,6 +77,9 @@ export type {
 // - `/market-activity` resolves the viewer, then emits `market_activity_connection_ack`. Its
 //   errors are `market_activity_error {message}` (no codes), followed by an `exception` when
 //   the handler failed.
+// - The default namespace emits `connection_ack` once the connection is accepted. `subscribe` takes
+//   one topic per message and acknowledges `{ok: true}`, or `{ok: false, error}` for a topic it does
+//   not know: a well-formed series or feed that does not exist is acknowledged, and stays silent.
 
 /** The earliest a subscribe goes out after `connect`, as the backend asks. */
 const SUBSCRIBE_DELAY_MS = 1_000;
@@ -219,19 +238,41 @@ interface Shared {
   readonly random: () => number;
 }
 
-interface ChannelSpec<E> {
-  namespace: '/portfolio' | '/market-activity';
-  /** `/portfolio`: no key, no connection. `/market-activity`: a key when the session has one. */
-  authRequired: boolean;
+/** An event of a channel. The one it becomes has its name as the `type`. */
+interface ChannelEvent {
+  name: string;
+  schema: DualSchema<unknown>;
+}
+
+interface ChannelSpec {
+  /** The Socket.IO namespace. */
+  namespace: '/portfolio' | '/market-activity' | '/';
+  /** What the errors call the channel. */
+  name: '/portfolio' | '/market-activity' | 'pulse';
+  /**
+   * `'required'` (`/portfolio`): no key, no connection. `'optional'` (`/market-activity`): a key
+   * when the session has one. `'none'` (pulse): the data is public, and no key is ever sent.
+   */
+  auth: 'required' | 'optional' | 'none';
   subscribeEvent: string;
-  payload: unknown;
-  snapshotEvent: string;
+  /** What to subscribe to: one message each, on the one connection. */
+  payloads: readonly unknown[];
+  /** The events the channel delivers. */
+  events: readonly ChannelEvent[];
   errorEvent: string;
-  /** `/market-activity`: the subscribe also waits for this event (or CONNECTION_ACK_WAIT_MS). */
-  ackEvent?: string;
-  /** The uncoded message of a snapshot that could not be built. */
-  snapshotFailed: string;
-  schema: DualSchema<E>;
+  /** The subscribe also waits for this event (or CONNECTION_ACK_WAIT_MS). */
+  ack?: {
+    name: string;
+    schema: DualSchema<{ authenticated: boolean }>;
+  };
+  /** How long after `connect` the subscribe goes out. */
+  subscribeDelayMs: number;
+  /**
+   * The channel sends snapshots: the first one answers the subscribe. This is the uncoded
+   * message of one that could not be built. Left out for a channel that only sends what
+   * happens next: there, only the acknowledgements answer.
+   */
+  snapshotFailed?: string;
   /** `userTradesOnly`: an anonymous connection is reported. */
   wantsViewer: boolean;
 }
@@ -309,6 +350,15 @@ function readServerError(payload: unknown): {
   };
 }
 
+/** Whether an acknowledgement says the subscribe went through. */
+function isOk(answer: unknown): boolean {
+  return (
+    typeof answer === 'object' &&
+    answer !== null &&
+    (answer as { ok?: unknown }).ok === true
+  );
+}
+
 /** Whether `value` (any JSON value) holds one of `secrets` in a string or a key. */
 function containsSecret(
   value: unknown,
@@ -359,7 +409,7 @@ class SocketChannel<E extends { type: string }> {
 
   constructor(
     private readonly shared: Shared,
-    private readonly spec: ChannelSpec<E>,
+    private readonly spec: ChannelSpec,
   ) {
     this.sub = new Subscription<E>({ closeTransport: () => this.shutdown() });
   }
@@ -387,14 +437,11 @@ class SocketChannel<E extends { type: string }> {
 
   private unexpected(cause: unknown): void {
     this.report(
-      new XoError(
-        `The backend ${this.spec.namespace} channel failed unexpectedly`,
-        {
-          code: 'ws_channel_failed',
-          service: 'sdk',
-          cause: scrubbedCause(cause),
-        },
-      ),
+      new XoError(`The backend ${this.spec.name} channel failed unexpectedly`, {
+        code: 'ws_channel_failed',
+        service: 'sdk',
+        cause: scrubbedCause(cause),
+      }),
     );
   }
 
@@ -425,6 +472,7 @@ class SocketChannel<E extends { type: string }> {
   private sendsOptionalKey(): boolean {
     const session = this.shared.session;
     return (
+      this.spec.auth === 'optional' &&
       session !== undefined &&
       (session.hasBackendCredential() ||
         (this.spec.wantsViewer && session.hasSigner()))
@@ -439,14 +487,14 @@ class SocketChannel<E extends { type: string }> {
     const attempt = new Attempt();
     this.current = attempt;
     let key: string | undefined;
-    if (this.spec.authRequired || this.sendsOptionalKey()) {
+    if (this.spec.auth === 'required' || this.sendsOptionalKey()) {
       try {
         key = (await (this.shared.session as Session).ensureBackend()).key;
       } catch (error) {
         if (this.isStale(attempt)) {
           return;
         }
-        if (this.spec.authRequired) {
+        if (this.spec.auth === 'required') {
           this.keyFailed(attempt, error);
           return;
         }
@@ -482,7 +530,7 @@ class SocketChannel<E extends { type: string }> {
     if (isTransient(error)) {
       this.report(
         new XoError(
-          `Could not get the backend key for the ${this.spec.namespace} channel. The connection is retried with the backoff`,
+          `Could not get the backend key for the ${this.spec.name} channel. The connection is retried with the backoff`,
           {
             code: 'ws_auth_failed',
             service: 'backend',
@@ -496,7 +544,7 @@ class SocketChannel<E extends { type: string }> {
     const { name, code } = scrubbedCause(error);
     this.stop(
       new XoError(
-        `Could not get the backend key for the ${this.spec.namespace} channel (${name}${code === undefined ? '' : ` ${code}`}), and retrying cannot help. The stream is closed: subscribe again once the cause is fixed`,
+        `Could not get the backend key for the ${this.spec.name} channel (${name}${code === undefined ? '' : ` ${code}`}), and retrying cannot help. The stream is closed: subscribe again once the cause is fixed`,
         {
           code: 'ws_auth_unrecoverable',
           service: 'backend',
@@ -530,24 +578,27 @@ class SocketChannel<E extends { type: string }> {
     on('connect', () => this.onConnect(attempt));
     on('connect_error', (error) => this.onConnectError(attempt, error));
     on('disconnect', () => this.scheduleReconnect(attempt));
-    on(spec.snapshotEvent, (payload) => this.onSnapshot(attempt, payload));
+    for (const event of spec.events) {
+      on(event.name, (payload) => this.onEvent(attempt, event, payload));
+    }
     on(spec.errorEvent, (payload) => this.onServerError(attempt, payload));
     on('exception', (payload) => this.onException(attempt, payload));
-    if (spec.ackEvent !== undefined) {
-      on(spec.ackEvent, (payload) => this.onConnectionAck(attempt, payload));
+    const ack = spec.ack;
+    if (ack !== undefined) {
+      on(ack.name, (payload) => this.onConnectionAck(attempt, ack, payload));
     }
     if (shared.strict) {
       const known = new Set([
-        spec.snapshotEvent,
+        ...spec.events.map((event) => event.name),
         spec.errorEvent,
         'exception',
-        ...(spec.ackEvent === undefined ? [] : [spec.ackEvent]),
+        ...(ack === undefined ? [] : [ack.name]),
       ]);
       socket.onAny((event: unknown) => {
         if (!attempt.retired && !this.closed && !known.has(String(event))) {
           this.frameError(
             new UnexpectedResponseError(
-              `The backend ${spec.namespace} socket sent an event this SDK does not know (${JSON.stringify(String(event).slice(0, 40))}). With strictResponses that is an error; without it, the event is ignored`,
+              `The backend ${spec.name} socket sent an event this SDK does not know (${JSON.stringify(String(event).slice(0, 40))}). With strictResponses that is an error; without it, the event is ignored`,
               { code: 'ws_unknown_event', service: 'backend', issues: [] },
             ),
           );
@@ -563,11 +614,11 @@ class SocketChannel<E extends { type: string }> {
     attempt.after(this.shared.stableAfterMs, () => {
       this.failures = 0;
     });
-    attempt.atLeast(SUBSCRIBE_DELAY_MS, () => {
+    attempt.atLeast(this.spec.subscribeDelayMs, () => {
       attempt.delayElapsed = true;
       this.maybeSubscribe(attempt);
     });
-    if (this.spec.ackEvent !== undefined) {
+    if (this.spec.ack !== undefined) {
       attempt.atLeast(CONNECTION_ACK_WAIT_MS, () => {
         attempt.acked = true;
         this.maybeSubscribe(attempt);
@@ -583,7 +634,7 @@ class SocketChannel<E extends { type: string }> {
         error instanceof Error ? this.scrub(error.message) : 'unknown error';
       this.report(
         new TransportError(
-          `Could not connect to the backend ${this.spec.namespace} socket (${JSON.stringify(message)}). It is retried with the backoff`,
+          `Could not connect to the backend ${this.spec.name} socket (${JSON.stringify(message)}). It is retried with the backoff`,
           { code: 'transport_error', service: 'backend' },
         ),
       );
@@ -591,19 +642,19 @@ class SocketChannel<E extends { type: string }> {
     this.scheduleReconnect(attempt);
   }
 
-  private onConnectionAck(attempt: Attempt, payload: unknown): void {
+  private onConnectionAck(
+    attempt: Attempt,
+    ack: NonNullable<ChannelSpec['ack']>,
+    payload: unknown,
+  ): void {
     // Unknown (undefined) when the ack does not parse: then nothing is said about the viewer.
     let authenticated: boolean | undefined;
     try {
-      authenticated = parseResponse(
-        MarketActivityConnectionAckSchema,
-        payload,
-        {
-          strict: this.shared.strict,
-          service: 'backend',
-          path: `${this.spec.namespace} ${this.spec.ackEvent}`,
-        },
-      ).authenticated;
+      authenticated = parseResponse(ack.schema, payload, {
+        strict: this.shared.strict,
+        service: 'backend',
+        path: `${this.spec.name} ${ack.name}`,
+      }).authenticated;
     } catch (error) {
       this.invalidFrame(error);
     }
@@ -624,7 +675,7 @@ class SocketChannel<E extends { type: string }> {
       attempt.retired ||
       !attempt.connected ||
       !attempt.delayElapsed ||
-      (this.spec.ackEvent !== undefined && !attempt.acked) ||
+      (this.spec.ack !== undefined && !attempt.acked) ||
       attempt.subscribeSeq > 0
     ) {
       return;
@@ -654,15 +705,19 @@ class SocketChannel<E extends { type: string }> {
       );
       this.scheduleReconnect(attempt);
     });
-    socket.emit(
-      this.spec.subscribeEvent,
-      this.spec.payload,
-      (answer: unknown) => {
-        if (!attempt.retired && !this.closed) {
+    // Several messages have one outcome: the first refusal, or the last acknowledgement.
+    let unanswered = this.spec.payloads.length;
+    for (const payload of this.spec.payloads) {
+      socket.emit(this.spec.subscribeEvent, payload, (answer: unknown) => {
+        if (attempt.retired || this.closed) {
+          return;
+        }
+        unanswered -= 1;
+        if (unanswered === 0 || !isOk(answer)) {
           this.run(() => this.onAnswer(attempt, seq, answer));
         }
-      },
-    );
+      });
+    }
   }
 
   private clearAnswerTimer(attempt: Attempt): void {
@@ -679,11 +734,7 @@ class SocketChannel<E extends { type: string }> {
     }
     attempt.awaiting = false;
     this.clearAnswerTimer(attempt);
-    if (
-      typeof answer === 'object' &&
-      answer !== null &&
-      (answer as { ok?: unknown }).ok === true
-    ) {
+    if (isOk(answer)) {
       if (attempt.snapshotFailed && !attempt.snapshotRetried) {
         // The subscription stands, but its snapshot could not be built: subscribe once more,
         // later. 'reconnected' waits for the outcome, so it never announces data that is not
@@ -700,13 +751,31 @@ class SocketChannel<E extends { type: string }> {
       this.confirm(attempt);
       return;
     }
+    const refused = `The backend answered the ${this.spec.subscribeEvent} without ok`;
+    if (this.countFailure(refused) >= MAX_SAME_FAILURES) {
+      this.stop(
+        new XoError(
+          `${refused} ${MAX_SAME_FAILURES} times in a row. The stream is closed: subscribe again once the cause is fixed`,
+          { code: 'ws_subscribe_unrecoverable', service: 'backend' },
+        ),
+      );
+      return;
+    }
     this.report(
-      new XoError(
-        `The backend answered the ${this.spec.subscribeEvent} without ok. The connection restarts with the backoff`,
-        { code: 'ws_subscribe_failed', service: 'backend' },
-      ),
+      new XoError(`${refused}. The connection restarts with the backoff`, {
+        code: 'ws_subscribe_failed',
+        service: 'backend',
+      }),
     );
     this.scheduleReconnect(attempt);
+  }
+
+  /** Counts an uncoded subscribe failure, and returns how many times in a row it happened. */
+  private countFailure(message: string): number {
+    const count =
+      this.failure?.message === message ? this.failure.count + 1 : 1;
+    this.failure = { message, count };
+    return count;
   }
 
   /** The subscription is in place. After a reconnect, that is when `'reconnected'` goes out. */
@@ -723,15 +792,21 @@ class SocketChannel<E extends { type: string }> {
     this.everConfirmed = true;
   }
 
-  private onSnapshot(attempt: Attempt, payload: unknown): void {
-    // A snapshot comes only after a subscribe went through, and before its acknowledgement.
-    this.clearAnswerTimer(attempt);
-    this.confirm(attempt);
+  private onEvent(
+    attempt: Attempt,
+    { name, schema }: ChannelEvent,
+    payload: unknown,
+  ): void {
+    if (this.spec.snapshotFailed !== undefined) {
+      // A snapshot comes only after a subscribe went through, and before its acknowledgement.
+      this.clearAnswerTimer(attempt);
+      this.confirm(attempt);
+    }
     if (containsSecret(payload, this.keys)) {
       // Something echoed the key back: never let it into an event or an error.
       this.frameError(
         new UnexpectedResponseError(
-          `The backend ${this.spec.namespace} socket sent a ${this.spec.snapshotEvent} that contains this channel's API key. It was dropped unread`,
+          `The backend ${this.spec.name} socket sent a ${name} that contains this channel's API key. It was dropped unread`,
           { code: 'ws_frame_invalid', service: 'backend', issues: [] },
         ),
       );
@@ -739,11 +814,12 @@ class SocketChannel<E extends { type: string }> {
     }
     let event: E;
     try {
-      event = parseResponse(this.spec.schema, payload, {
+      const parsed = parseResponse(schema, payload, {
         strict: this.shared.strict,
         service: 'backend',
-        path: `${this.spec.namespace} ${this.spec.snapshotEvent}`,
+        path: `${this.spec.name} ${name}`,
       });
+      event = { ...(parsed as object), type: name } as E;
     } catch (error) {
       this.invalidFrame(error);
       return;
@@ -769,7 +845,7 @@ class SocketChannel<E extends { type: string }> {
   private onServerError(attempt: Attempt, payload: unknown): void {
     const { message, code } = readServerError(payload);
     const shown = JSON.stringify(this.scrub(message));
-    const ns = this.spec.namespace;
+    const ns = this.spec.name;
     if (ns === '/portfolio' && code === undefined) {
       const refusal = REFUSALS.get(message);
       if (refusal !== undefined) {
@@ -847,6 +923,7 @@ class SocketChannel<E extends { type: string }> {
    * when that one fails too, or a pushed snapshot fails, it is reported.
    */
   private onSnapshotFailed(attempt: Attempt, shown: string): void {
+    const snapshot = this.spec.events[0]?.name;
     if (attempt.awaiting && !attempt.snapshotRetried) {
       attempt.snapshotFailed = true;
       return;
@@ -855,8 +932,8 @@ class SocketChannel<E extends { type: string }> {
     this.report(
       new XoError(
         retried
-          ? `The backend could not build a ${this.spec.snapshotEvent} (${shown}), on the subscribe and again on the one re-subscribe ${SNAPSHOT_RETRY_DELAY_MS / 1000} s later. The stream stands and the next change in it sends one; to try again now, close this subscription and subscribe again`
-          : `The backend could not build a ${this.spec.snapshotEvent} (${shown}). The subscription stands, and the next change in the stream sends a new one`,
+          ? `The backend could not build a ${snapshot} (${shown}), on the subscribe and again on the one re-subscribe ${SNAPSHOT_RETRY_DELAY_MS / 1000} s later. The stream stands and the next change in it sends one; to try again now, close this subscription and subscribe again`
+          : `The backend could not build a ${snapshot} (${shown}). The subscription stands, and the next change in the stream sends a new one`,
         { code: 'ws_snapshot_failed', service: 'backend' },
       ),
     );
@@ -865,7 +942,7 @@ class SocketChannel<E extends { type: string }> {
   /** A connection refusal of `/portfolio`. The server disconnects the socket next. */
   private refused(attempt: Attempt, shown: string, refusal: Refusal): void {
     this.retire(attempt);
-    const ns = this.spec.namespace;
+    const ns = this.spec.name;
     if (refusal === 'permanent') {
       this.stop(
         new XoError(
@@ -899,7 +976,7 @@ class SocketChannel<E extends { type: string }> {
     shown: string,
     coded: boolean,
   ): Promise<void> {
-    const ns = this.spec.namespace;
+    const ns = this.spec.name;
     if (this.refreshedKey) {
       // The key the session handed out right after a refresh is refused too: asking again
       // would loop (a session that always says it refreshed, or a backend that refuses every
@@ -976,7 +1053,7 @@ class SocketChannel<E extends { type: string }> {
       attempt.reported.splice(at, 1);
     }
     const shown = JSON.stringify(this.scrub(message));
-    const ns = this.spec.namespace;
+    const ns = this.spec.name;
     if (!attempt.awaiting) {
       if (!known) {
         this.report(
@@ -1012,9 +1089,7 @@ class SocketChannel<E extends { type: string }> {
     } else if (!coded) {
       // An uncoded failure (an event that does not exist, a market_activity_error): the same
       // one MAX_SAME_FAILURES times in a row is permanent.
-      const count =
-        this.failure?.message === message ? this.failure.count + 1 : 1;
-      this.failure = { message, count };
+      const count = this.countFailure(message);
       if (count >= MAX_SAME_FAILURES) {
         this.stop(
           new XoError(
@@ -1161,8 +1236,9 @@ function cannotAuthenticate(session: Session): boolean {
 }
 
 /**
- * The backend's live streams over Socket.IO: the account's portfolio (`/portfolio`) and a
- * market's trades (`/market-activity`), as {@link Subscription}s.
+ * The backend's live streams over Socket.IO: the account's portfolio (`/portfolio`), a
+ * market's trades (`/market-activity`), and the rounds and prices of the pulse series, as
+ * {@link Subscription}s.
  *
  * ```ts
  * const realtime = new BackendRealtime({ env, session });
@@ -1187,6 +1263,9 @@ function cannotAuthenticate(session: Session): boolean {
  * replace what you had. The backend sends one on subscribe and again after each change
  * (a trade of the account, of the subscribed market or of the event). Nothing is replayed
  * after a drop, but the first snapshot after a reconnect is complete again.
+ *
+ * The pulse channels are the exception: they send what happens next, and no snapshot, so read
+ * the state again over REST on `'reconnected'`.
  *
  * ## Connecting
  *
@@ -1257,7 +1336,8 @@ function cannotAuthenticate(session: Session): boolean {
  *   snapshot; to try again at once, close the subscription and subscribe again. A pushed
  *   snapshot that fails is reported at once.
  * - `'ws_subscribe_failed'`: a subscribe answered with an `exception` the SDK does not know
- *   (an event that does not exist, "Internal server error"), or not answered within 30 s:
+ *   (an event that does not exist, "Internal server error"), acknowledged without `ok`, or not
+ *   answered within 30 s:
  *   the connection restarts with the backoff. The same uncoded failure (this one, or a
  *   `market_activity_error`) is reported the first time only, and the third time in a row
  *   it is `'ws_subscribe_unrecoverable'`: reported once, and the subscription is **closed**.
@@ -1283,7 +1363,8 @@ function cannotAuthenticate(session: Session): boolean {
  * ## For the clients
  *
  * A client's realtime hub builds one `BackendRealtime` with its `env`, `session` and
- * `strictResponses`, and opens the `portfolio` and `activity` topics on it.
+ * `strictResponses`, and opens the `portfolio`, `activity`, `pulse` and `pulse_prices` topics
+ * on it.
  *
  * Internal: an engine behind the two clients. No entry of the package exports it.
  */
@@ -1403,15 +1484,21 @@ export class BackendRealtime {
     const detail = payload.marketId !== undefined;
     const channel = new SocketChannel<PortfolioChannelEvent>(this.shared, {
       namespace: '/portfolio',
-      authRequired: true,
+      name: '/portfolio',
+      auth: 'required',
       subscribeEvent: 'portfolio_subscribe',
-      payload,
-      snapshotEvent: 'portfolio_snapshot',
+      payloads: [payload],
+      events: [
+        {
+          name: 'portfolio_snapshot',
+          schema: detail
+            ? PortfolioDetailSnapshotSchema
+            : PortfolioSummarySnapshotSchema,
+        },
+      ],
       errorEvent: 'portfolio_error',
+      subscribeDelayMs: SUBSCRIBE_DELAY_MS,
       snapshotFailed: 'Failed to build portfolio snapshot',
-      schema: (detail
-        ? PortfolioDetailSnapshotSchema
-        : PortfolioSummarySnapshotSchema) as DualSchema<PortfolioChannelEvent>,
       wantsViewer: false,
     });
     channel.start();
@@ -1447,15 +1534,83 @@ export class BackendRealtime {
     }
     const channel = new SocketChannel<MarketActivityChannelEvent>(this.shared, {
       namespace: '/market-activity',
-      authRequired: false,
+      name: '/market-activity',
+      auth: 'optional',
       subscribeEvent: 'market_activity_subscribe',
-      payload: { marketId, filters },
-      snapshotEvent: 'market_activity_snapshot',
+      payloads: [{ marketId, filters }],
+      events: [
+        {
+          name: 'market_activity_snapshot',
+          schema: MarketActivitySnapshotSchema,
+        },
+      ],
       errorEvent: 'market_activity_error',
-      ackEvent: 'market_activity_connection_ack',
+      ack: {
+        name: 'market_activity_connection_ack',
+        schema: MarketActivityConnectionAckSchema,
+      },
+      subscribeDelayMs: SUBSCRIBE_DELAY_MS,
       snapshotFailed: 'Failed to build market activity snapshot',
-      schema: MarketActivitySnapshotSchema,
       wantsViewer,
+    });
+    channel.start();
+    return channel.sub;
+  }
+
+  /**
+   * Streams the rounds of the pulse series as they open and resolve: a `pulse.round.opened` when
+   * a round's opening price is known, a `pulse.round.resolved` when its winner is. With
+   * `seriesSlugs`, of those series only.
+   *
+   * It is public and sends no key. It has no snapshot: only what happens next arrives, an event
+   * can arrive twice, and at a boundary the two events come in either order.
+   *
+   * @throws {UserInputError} at once, for an unknown option, or a series that is no slug.
+   */
+  pulseRoundsChannel(
+    options: PulseRoundsChannelOptions = {},
+  ): Subscription<PulseRoundChannelEvent> {
+    const payloads = pulseRoundsPayloads(options);
+    return this.pulseChannel<PulseRoundChannelEvent>(payloads, [
+      { name: 'pulse.round.opened', schema: PulseRoundEventSchema },
+      { name: 'pulse.round.resolved', schema: PulseRoundEventSchema },
+    ]);
+  }
+
+  /**
+   * Streams the live prices of the feeds the pulse rounds settle on (`feed_prices`), about one a
+   * second per feed and method, on one connection.
+   *
+   * It is public and sends no key. It has no snapshot, and a price can arrive twice.
+   *
+   * @throws {UserInputError} at once, for an unknown option, no feed, a feed that is no id, or an
+   *   unknown method.
+   */
+  pulsePricesChannel(
+    options: PulsePricesChannelOptions,
+  ): Subscription<PulsePriceChannelEvent> {
+    return this.pulseChannel<PulsePriceChannelEvent>(
+      pulsePricesPayloads(options),
+      [{ name: 'feed_prices', schema: PulsePriceEventSchema }],
+    );
+  }
+
+  private pulseChannel<E extends { type: string }>(
+    payloads: readonly unknown[],
+    events: readonly ChannelEvent[],
+  ): Subscription<E> {
+    const channel = new SocketChannel<E>(this.shared, {
+      namespace: '/',
+      name: 'pulse',
+      auth: 'none',
+      subscribeEvent: 'subscribe',
+      payloads,
+      events,
+      errorEvent: 'error',
+      // The ack says the connection is ready: nothing more to wait for.
+      ack: { name: 'connection_ack', schema: PulseConnectionAckSchema },
+      subscribeDelayMs: 0,
+      wantsViewer: false,
     });
     channel.start();
     return channel.sub;

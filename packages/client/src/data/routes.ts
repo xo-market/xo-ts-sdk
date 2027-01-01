@@ -78,6 +78,11 @@ export const routes = {
   'pulse.list': get('/api/pulse/markets'),
   'pulse.batch': get('/api/pulse/markets/batch'),
   'pulse.get': get('/api/pulse/markets/:address'),
+  'pulse.board': get('/api/pulse/board'),
+  'pulse.series': get('/api/pulse/series/:slug'),
+  'pulse.rounds': get('/api/pulse/events'),
+  'pulse.round': get('/api/pulse/events/slug/:slug'),
+  'pulse.feedPoints': get('/api/pulse/feeds/points'),
   // Taxonomy
   'taxonomy.categories': get('/api/categories'),
   'taxonomy.subcategories': get('/api/subcategories'),

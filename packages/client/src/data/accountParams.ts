@@ -146,12 +146,14 @@ export interface PortfolioParams {
    * `status`.
    */
   claimableFirst?: boolean;
+  /** Only the markets of this category, or of one below it, by its database id. */
+  categoryId?: number;
 }
 
 /** The public variant (`GET /users/portfolio`): the params that the route acts on. */
 export type PublicPortfolioParams = Omit<
   PortfolioParams,
-  'refresh' | 'claimableFirst'
+  'refresh' | 'claimableFirst' | 'categoryId'
 >;
 
 const CONTRACT_MARKET_ID = field.pattern(
@@ -172,6 +174,7 @@ export const PORTFOLIO_SPEC = {
   contractMarketId: CONTRACT_MARKET_ID,
   refresh: trueOnlyFlag,
   claimableFirst: field.bool(),
+  categoryId: field.id(),
 } satisfies Record<keyof PortfolioParams, Field>;
 
 export const PUBLIC_PORTFOLIO_SPEC = {
@@ -215,6 +218,7 @@ export function publicPortfolioQuery(input: unknown): {
       refresh:
         'the public route does not cache, so there is nothing to refresh',
       claimableFirst: 'the public route does not take it',
+      categoryId: 'the public route does not take it',
       user: 'name the account in the first argument: { wallet } or { username }',
       wallet:
         'name the account in the first argument: { wallet } or { username }',
@@ -414,6 +418,8 @@ export interface UserMarketActivityParams
   eventId?: string;
   /** With `eventId`: narrow to this sub-event. */
   subEventId?: string;
+  /** Only the markets of this category, or of one below it, by its database id. */
+  categoryId?: number;
 }
 
 const ACTIVITY_FIELDS = {
@@ -440,6 +446,7 @@ export const USER_MARKET_ACTIVITY_SPEC = {
   take: field.int(1, 50),
   eventId: field.pattern(UUID_V4, 'a UUID'),
   subEventId: field.pattern(UUID_V4, 'a UUID'),
+  categoryId: field.id(),
 } satisfies Record<keyof UserMarketActivityParams, Field>;
 
 /** `GET /users/me/activities`. */

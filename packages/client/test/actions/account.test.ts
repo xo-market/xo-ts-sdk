@@ -114,6 +114,25 @@ describe('listPositions', () => {
     expect(page.hasMore).toBe(false);
   });
 
+  test("a category narrows the client's own positions, on every page", async () => {
+    const { client, data } = await rig();
+    await client.listPositions({ categoryId: '24' }).firstPage();
+    expect(data.requests[0]).toMatchObject({
+      path: '/api/users/me/portfolio',
+      query: { categoryId: '24', marketScope: 'withPulse' },
+    });
+  });
+
+  test('a category with a user is refused at once: the public route has no such filter', async () => {
+    const { client, data } = await rig();
+    const error = await caught(() =>
+      client.listPositions({ user: PUBLIC_USER.wallet, categoryId: '24' }),
+    );
+    expect(error.code).toBe('invalid_input');
+    expect(error.message).toContain("categoryId is for the client's own");
+    expect(data.requests).toEqual([]);
+  });
+
   test('on a secure client, with a user: the public route of that wallet, without the key', async () => {
     const { client, data } = await rig();
     const page = await client
@@ -325,6 +344,15 @@ describe('listActivity', () => {
       marketId: '12',
     });
     expect(page.items.every((row) => row.type === 'REDEEM')).toBe(true);
+  });
+
+  test('a category narrows the list', async () => {
+    const { client, data } = await rig();
+    await client.listActivity({ categoryId: '24' }).firstPage();
+    expect(data.requests[0]?.query).toMatchObject({
+      categoryId: '24',
+      marketScope: 'withPulse',
+    });
   });
 
   test('an unknown type is refused at once', async () => {

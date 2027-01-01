@@ -264,6 +264,19 @@ export function listPulseMarkets(
 // fetchPulseStats
 // ---------------------------------------------------------------------------
 
+/** What {@link PublicClient.fetchPulseStats} takes. */
+export type FetchPulseStatsRequest = {
+  /**
+   * Only the markets of this category, or of one below it: digits, such as the `categoryId` of a
+   * pulse series ({@link PublicClient.fetchPulseSeries}).
+   */
+  categoryId?: string;
+};
+
+const FetchPulseStatsSchema = z.strictObject({
+  categoryId: fields.id().optional(),
+});
+
 /** The error union of {@link PublicClient.fetchPulseStats}. */
 export type FetchPulseStatsError =
   | UserInputError
@@ -292,8 +305,19 @@ export const FetchPulseStatsError = makeErrorGuard(
  */
 export async function fetchPulseStats(
   ctx: ActionContext,
+  request?: FetchPulseStatsRequest,
   options?: RequestOptions,
 ): Promise<PulseStats> {
+  const { categoryId } = parseInput(
+    'fetchPulseStats',
+    request,
+    FetchPulseStatsSchema,
+  );
   const call = parseRequestOptions(options);
-  return toPulseStats(await ctx.data.markets.pulseStats({}, call));
+  return toPulseStats(
+    await ctx.data.markets.pulseStats(
+      categoryId === undefined ? {} : { categoryId: Number(categoryId) },
+      call,
+    ),
+  );
 }

@@ -8,6 +8,17 @@ What [SecureClient.listActivity](../interfaces/SecureClient.md#listactivity) tak
 
 ## Properties
 
+### categoryId?
+
+```ts
+categoryId?: string;
+```
+
+Only the activity in markets of this category, or of one below it: digits, such as the `categoryId` of a
+pulse series ([PublicClient.fetchPulseSeries](../interfaces/PublicClient.md#fetchpulseseries)).
+
+***
+
 ### marketId?
 
 ```ts

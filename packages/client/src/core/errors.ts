@@ -49,12 +49,18 @@ export class XoError extends Error {
    */
   declare readonly orderHash?: OrderHash;
   /**
-   * The topic an error of a live subscription is about: `'market'`, `'user'`, `'portfolio'` or
-   * `'activity'`. Set on the errors a subscription handle reports, so you know whose state to
+   * The topic an error of a live subscription is about: `'market'`, `'user'`, `'portfolio'`,
+   * `'activity'`, `'pulse'` or `'pulse_prices'`. Set on the errors a subscription handle reports, so you know whose state to
    * read again; `undefined` on `subscription_overflow`, which is about the whole handle, and on
    * every other error.
    */
-  declare readonly topic?: 'market' | 'user' | 'portfolio' | 'activity';
+  declare readonly topic?:
+    | 'market'
+    | 'user'
+    | 'portfolio'
+    | 'activity'
+    | 'pulse'
+    | 'pulse_prices';
   /**
    * The id of the story quote whose placing threw, for `fetchStoryQuote`. Set on the errors of
    * `placeStory` once a quote was given; `undefined` otherwise.

@@ -291,7 +291,29 @@ describe('fetchPulseStats', () => {
   test('the options reach the request', async () => {
     const r = actionRig(server);
     const spy = vi.spyOn(r.transport, 'request');
-    await fetchPulseStats(r.ctx, { retries: 0, timeout: 22 });
+    await fetchPulseStats(r.ctx, undefined, { retries: 0, timeout: 22 });
     expect(spy.mock.calls[0]?.[0].call).toEqual({ timeoutMs: 22, retries: 0 });
+  });
+
+  test('a category limits the totals to one pulse series', async () => {
+    const r = actionRig(server);
+    await fetchPulseStats(r.ctx, { categoryId: '24' });
+    expect(r.backend.requests[0]?.query).toEqual({
+      marketScope: 'onlyClobPulse',
+      categoryId: '24',
+    });
+  });
+
+  test.each([
+    ['a categoryId that is a number', { categoryId: 24 }],
+    ['a categoryId that is not digits', { categoryId: 'btc-updown-5m' }],
+    // The options come second: as the first argument they are refused, never ignored.
+    ['the options in the place of the request', { timeout: 22 }],
+  ])('%s is invalid_input, and nothing is sent', async (_name, request) => {
+    const r = actionRig(server);
+    await expect(
+      fetchPulseStats(r.ctx, request as never),
+    ).rejects.toMatchObject({ code: 'invalid_input' });
+    expect(r.backend.requests).toEqual([]);
   });
 });

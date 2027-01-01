@@ -65,6 +65,7 @@ export type { OrderbookCredential } from './signing/hmac';
 export {
   FetchCollateralTokensError,
   FetchPulseStatsError,
+  type FetchPulseStatsRequest,
   ListCategoriesError,
   ListPulseMarketsError,
   type ListPulseMarketsRequest,
@@ -98,6 +99,17 @@ export {
   type ListSearchResultsRequest,
   type MarketTradability,
 } from './actions/markets';
+export {
+  FetchPulseBoardError,
+  FetchPulsePricesError,
+  type FetchPulsePricesRequest,
+  FetchPulseRoundError,
+  type FetchPulseRoundRequest,
+  FetchPulseSeriesError,
+  type FetchPulseSeriesRequest,
+  ListPulseRoundsError,
+  type ListPulseRoundsRequest,
+} from './actions/pulse';
 export type { TradableReason } from './markets/resolve';
 export type { BrowseEvent, BrowseItem } from './models/browse';
 export type {
@@ -136,7 +148,21 @@ export type {
   MarketTag,
   MarketTrading,
 } from './models/market';
-export type { PulseMarket, PulseStats, PulseStatus } from './models/pulse';
+export type {
+  PulseBoardSeries,
+  PulseFeedPrices,
+  PulseMarket,
+  PulseOutcome,
+  PulsePriceMethod,
+  PulsePricePoint,
+  PulseRound,
+  PulseRoundDetails,
+  PulseRoundStatus,
+  PulseSeries,
+  PulseSeriesInfo,
+  PulseStats,
+  PulseStatus,
+} from './models/pulse';
 export type {
   SearchConviction,
   SearchEvent,
@@ -526,6 +552,8 @@ export {
   type MarketSubscriptionSpec,
   type PortfolioSubscriptionSpec,
   type PublicSubscriptionSpec,
+  type PulsePricesSubscriptionSpec,
+  type PulseSubscriptionSpec,
   SubscribeError,
   type SubscriptionSpec,
   type UserSubscriptionSpec,
@@ -538,6 +566,10 @@ export type {
   PortfolioEvent,
   PriceChange,
   PriceChangeEvent,
+  PulseEvent,
+  PulsePriceEvent,
+  PulseRoundOpenedEvent,
+  PulseRoundResolvedEvent,
   ReconnectedInfo,
   SubscriptionEvent,
   SubscriptionHandle,
