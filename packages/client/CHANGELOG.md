@@ -1,5 +1,20 @@
 # @xomarket/client
 
+## 0.8.0
+
+### Minor Changes
+
+- e69d1bf: Limit figures to one pulse series, or to any category: `fetchPulseStats`, `listPositions` (your own positions, on a signed-in client) and `listActivity` take `categoryId`, the `categoryId` of a pulse series.
+  
+  `fetchPulseStats` now takes a request first and the options second, like the other methods. If you pass it options, write `fetchPulseStats({}, { timeout })` in place of `fetchPulseStats({ timeout })`; the old form throws `invalid_input`.
+- e69d1bf: Follow the pulse series live. `subscribe` takes two new topics, on both clients and with no credentials:
+  
+  - `pulse`: a `round_opened` event when a round starts and its opening price is known, and a `round_resolved` event when its winner is. Name the series in `seriesSlugs`, or leave it out for every series.
+  - `pulse_prices`: a `price` event about once a second for each feed in `feedIds`, at the `method` the series settles on.
+  
+  `SubscriptionEvent`, `SubscriptionTopic` and `XoError.topic` have the new topics, so a `switch` that must cover every topic needs two more cases.
+- e69d1bf: Read the pulse series: one asset and one round length each, such as BTC every 5 minutes. On both clients, with no credentials: `fetchPulseBoard()` reads every running series with the round that trades now and the one before it, `fetchPulseSeries({ slug })` one series with its recent, live and next rounds, `fetchPulseRound({ slug })` one round with its series, `listPulseRounds({ seriesSlug })` the rounds of one series a page at a time, by status and start time, and `fetchPulsePrices({ feedIds, method })` the recent prices its rounds settle on, for a chart. A round carries its opening and closing price, its winner (`up` or `down`), its `conditionId` and the `tokenId` of each outcome to trade it with.
+
 ## 0.7.0
 
 ### Minor Changes
